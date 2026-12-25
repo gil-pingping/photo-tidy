@@ -1,6 +1,11 @@
 version = 1
 revision = 3
 requires-python = ">=3.12"
+resolution-markers = [
+    "python_full_version < '3.14' and platform_machine == 'x86_64' and sys_platform == 'darwin'",
+    "(python_full_version >= '3.14' and sys_platform == 'darwin') or (platform_machine != 'x86_64' and sys_platform == 'darwin')",
+    "sys_platform != 'darwin'",
+]
 
 [[package]]
 name = "ansicon"
@@ -359,7 +364,7 @@ name = "jinxed"
 version = "2.1.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
-    { name = "ansicon", marker = "sys_platform == 'win32'" },
+    { name = "ansicon" },
 ]
 sdist = { url = "https://files.pythonhosted.org/packages/39/d7/6e6d474ec5eaeca6a61acc17766bb19563b3a372b4b9d92910078f5fe49f/jinxed-2.1.0.tar.gz", hash = "sha256:7e755b831faa2443d44fb4ce7c0202eb9c3ed39bd5bf1193365888f4f6092b54", size = 61287, upload-time = "2026-07-03T15:46:48.153Z" }
 wheels = [
@@ -671,7 +676,7 @@ wheels = [
 
 [[package]]
 name = "osxphotos"
-version = "0.77.2"
+version = "0.78.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "beautifulsoup4" },
@@ -719,9 +724,9 @@ dependencies = [
     { name = "wurlitzer" },
     { name = "xdg-base-dirs" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/20/57/44770b159a8a3b719083d06a52709fa5851c98dc0a7c4cf8c7c1e36f6d88/osxphotos-0.77.2.tar.gz", hash = "sha256:9bb737d785b2467026d591417572b2c5888010a41664ab608dc134cca314ec66", size = 2579860, upload-time = "2026-09-27T15:29:08.878Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/84/fb/b78c556b871c39dc7f4602f8642af4773352629522c66a514d5b6f62a783/osxphotos-0.78.3.tar.gz", hash = "sha256:26d44e383b6755950b1854a5cac528c71937f340e8e779c740d4bd78d9782026", size = 2634469, upload-time = "2026-12-09T13:05:28.37Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/3b/00/d90f5f3f7c0db76a9127d4109a0fe535db4a33c6194b835373114e69ed96/osxphotos-0.77.2-py3-none-any.whl", hash = "sha256:423c5418dafaead6f08101480e87259fd7d74f864b3e743584431b410c9b3684", size = 2102419, upload-time = "2026-09-27T15:29:06.774Z" },
+    { url = "https://files.pythonhosted.org/packages/0d/33/2d9319767b434e1ed48e72db9be19b80baef851c5e986ea317091959cb6c/osxphotos-0.78.3-py3-none-any.whl", hash = "sha256:2e86ffd4d0c2e90b4fc9fc5134b34dbe011db93a889c5ff675f8035e20b65781", size = 2124780, upload-time = "2026-12-09T13:05:26.103Z" },
 ]
 
 [[package]]
@@ -769,7 +774,7 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "imagehash", specifier = ">=4.3.2" },
-    { name = "osxphotos", specifier = ">=0.77.2" },
+    { name = "osxphotos", specifier = ">=0.78.1" },
     { name = "pillow", specifier = ">=12.3.0" },
 ]
 

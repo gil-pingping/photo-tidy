@@ -1,4 +1,5 @@
 import json
+import sqlite3
 import threading
 import urllib.error
 import urllib.request
@@ -497,3 +498,21 @@ def test_already_running_detects_wildcard_listener():
     assert already_running(port)
     s.close()
     assert not already_running(port)
+
+
+@pytest.mark.parametrize("error, hint", [
+    (sqlite3.OperationalError("no such table: Z_34ASSETS"), "osxphotos"),
+    (FileNotFoundError("Could not get path to photo library database"), "전체 디스크 접근 권한"),
+    (PermissionError("Operation not permitted"), "전체 디스크 접근 권한"),
+])
+def test_load_error_hint_matches_the_cause(error, hint, monkeypatch):
+    from photo_tidy import library, server
+
+    def fail(path):
+        raise error
+
+    monkeypatch.setattr(library, "load", fail)
+    with pytest.raises(SystemExit) as e:
+        server._load_or_exit(None)
+    assert hint in str(e.value) and str(error) in str(e.value)
+

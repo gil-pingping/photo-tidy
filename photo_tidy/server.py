@@ -491,6 +491,9 @@ def _load_or_exit(path):
     try:
         return library.load(path)
     except Exception as e:
+        if re.search(r"no such (table|column)", str(e)):  # a newer Photos database layout, not a permission problem
+            sys.exit(f"라이브러리를 읽을 수 없음: {e}\n→ 이 macOS의 Photos 데이터베이스 형식을 osxphotos가 아직 모름 — "
+                     "photo-tidy를 다시 설치해 osxphotos를 최신으로: uv tool install --force --reinstall …")
         sys.exit(f"라이브러리를 읽을 수 없음: {e}\n→ 시스템 설정 > 개인정보 보호 및 보안 > 전체 디스크 접근 권한에 "
                  "서버를 띄운 앱(터미널, 또는 자동 실행이면 'photo-tidy server')을 추가하고 다시 실행하세요.")
 
