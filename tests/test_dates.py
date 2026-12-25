@@ -1,7 +1,9 @@
 import json
 from datetime import datetime, timedelta, timezone
 
-from photo_tidy import dates
+import pytest
+
+from photo_tidy import dates, lang
 from photo_tidy.dates import Estimate, Item
 
 KST = timezone(timedelta(hours=9))
@@ -64,11 +66,16 @@ def test_sequence_interpolation_skips_late_upload_anchor():
     assert "g1" not in est  # 날짜 있는 사진은 손대지 않음
 
 
-def test_report_separates_recoverable_from_no_clue(tmp_path):
+@pytest.mark.parametrize("language, expected", [
+    ("ko", ["복원 가능 1장", "단서 없음 1장", "month        1장\n"]),
+    ("en", ["2 photos dated by import day", "1 recoverable, 1 with no clue", "month        1\n"]),
+])
+def test_report_separates_recoverable_from_no_clue(language, expected, tmp_path, monkeypatch):
+    monkeypatch.setattr(lang, "current", lambda: language)
     est = {"a": Estimate(T("2018-01-06T12:00"), None, None, "month", "sequence"), "b": Estimate(None, None, None, "unknown", "none")}
     items = [item("a", "x.jpg", "2024-11-10T10:00"), item("b", "IMG_0002.JPG", "2024-11-10T10:00")]
     text = dates.report(est, items, tmp_path / "plan.csv")
-    assert "복원 가능 1장" in text and "단서 없음 1장" in text
+    assert all(s in text for s in expected)
     assert (tmp_path / "plan.csv").read_text().splitlines()[0] == "uuid,filename,current,estimate,lo,hi,tier,method"
 
 

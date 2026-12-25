@@ -85,8 +85,10 @@
   .tile .star { position:absolute; top:7px; left:7px; font-size:11px; font-weight:700; color:#2a2100; background:var(--star);
                 padding:2px 7px; border-radius:99px; box-shadow:0 2px 8px #0008; }
   .tile .star::after { content:" 추천"; }
+  html[lang=en] .tile .star::after { content:" Best"; }
   .tile.cand img { filter:brightness(.5); }
   .tile.cand::after { content:"🗑 후보"; position:absolute; top:7px; left:7px; font-size:11px; font-weight:600; background:#000c; padding:3px 8px; border-radius:99px; }
+  html[lang=en] .tile.cand::after { content:"🗑 Candidate"; }
   .tile .undo { position:absolute; right:7px; top:7px; z-index:2; font-size:15px; padding:5px 11px; background:#000c; border-radius:99px; border:1px solid #ffffff2a; }
 
   /* 영상: 장면 미리보기를 가로로 펼친 줄 */
@@ -170,12 +172,14 @@
   #st .sec { color:var(--faint); font-size:11.5px; font-weight:700; letter-spacing:.4px; text-transform:uppercase; margin:16px 0 4px; }
   #st label { display:block; margin:10px 0; }
   #st .row { display:flex; justify-content:space-between; font-size:13px; }
+  #st .lang { align-items:center; margin-top:12px; }
   #st .row b { color:var(--accent); }
   #st input[type=range] { width:100%; accent-color:var(--accent); }
   #st .help { color:var(--faint); font-size:11.5px; }
   #st .res { margin-top:12px; padding:10px; background:var(--s1); border-radius:10px; text-align:center; }
 
   /* ── 기기별 ── */
+  @media (max-width: 1600px) { html[lang=en] #stats { display:none; } }  /* English tabs are wider: keep Candidates in view */
   @media (pointer: coarse) {  /* 태블릿·폰: 손가락으로 누르기 쉽게 */
     button { padding:11px 16px; font-size:15px; }
     nav button { padding:9px 14px; }
@@ -193,19 +197,19 @@
 <header>
   <div class="brand"><i></i><span>photo-tidy</span></div>
   <nav>
-    <button data-tab="groups">비슷한 묶음</button>
-    <button data-tab="all">전체</button>
-    <button data-tab="videos">영상</button>
-    <button data-tab="size">용량</button>
-    <button data-tab="places">위치</button>
-    <button data-tab="trips">여행</button>
-    <button data-tab="cands">후보</button>
+    <button data-tab="groups" data-en="Similar groups">비슷한 묶음</button>
+    <button data-tab="all" data-en="All">전체</button>
+    <button data-tab="videos" data-en="Videos">영상</button>
+    <button data-tab="size" data-en="Size">용량</button>
+    <button data-tab="places" data-en="Places">위치</button>
+    <button data-tab="trips" data-en="Trips">여행</button>
+    <button data-tab="cands" data-en="Candidates">후보</button>
   </nav>
   <div class="tools">
     <span id="stats"></span>
     <button id="delbtn" class="danger" style="display:none"></button>
-    <button id="reloadbtn" class="icon" title="Photos 라이브러리 다시 읽기 (새로 찍은 사진·다른 기기에서 지운 사진 반영)">⟳</button>
-    <button id="stbtn" class="icon" title="추출 파라미터">⚙︎</button>
+    <button id="reloadbtn" class="icon" title="Photos 라이브러리 다시 읽기 (새로 찍은 사진·다른 기기에서 지운 사진 반영)" data-en-title="Reload the Photos library (picks up new photos and ones deleted on other devices)">⟳</button>
+    <button id="stbtn" class="icon" title="추출 파라미터" data-en-title="Grouping settings">⚙︎</button>
   </div>
 </header>
 <div id="err"></div>
@@ -213,12 +217,24 @@
 <main id="view"></main>
 <div id="undo"></div>
 <div id="pv"><img alt="" draggable="false"><video controls playsinline preload="auto"></video><div class="cap"></div>
-  <div class="pvbar"><button data-a="prev">◀</button><button data-a="keep">✓ / ✕</button><button data-a="next">▶</button><button data-a="play" style="display:none">▶ 재생</button><button data-a="cand" class="danger">🗑 후보로</button><button data-a="close">닫기</button></div>
+  <div class="pvbar"><button data-a="prev">◀</button><button data-a="keep">✓ / ✕</button><button data-a="next">▶</button><button data-a="play" style="display:none" data-en="▶ Play">▶ 재생</button><button data-a="cand" class="danger" data-en="🗑 Add to candidates">🗑 후보로</button><button data-a="close" data-en="Close">닫기</button></div>
 </div>
 <div id="st"></div>
 <script>
 const $ = (s, el = document) => el.querySelector(s);
 const view = $("#view");
+// UI text: L("한국어", "English") keeps both languages side by side. Fixed markup carries data-en / data-en-title instead.
+// The browser's language, until one is picked in ⚙️ (kept in this browser): Korean for Korean, English for everything else.
+const store = { get: k => { try { return localStorage.getItem(k); } catch (e) { return null; } },  // storage can be blocked
+                set: (k, v) => { try { localStorage.setItem(k, v); return true; } catch (e) { return false; } } };
+const LANG = ["ko", "en"].find(l => l === store.get("lang")) || (/^ko(-|$)/i.test(navigator.language) ? "ko" : "en");
+const L = (ko, en) => LANG === "ko" ? ko : en;
+const plural = (n, one, many = one + "s") => `${n.toLocaleString()} ${n === 1 ? one : many}`;  // English counts: "1 photo", "1,200 photos"
+document.documentElement.lang = LANG;
+if (LANG === "en") {
+  document.querySelectorAll("[data-en]").forEach(e => { e.textContent = e.dataset.en; });
+  document.querySelectorAll("[data-en-title]").forEach(e => { e.title = e.dataset.enTitle; });
+}
 const clock = s => (s >= 3600 ? Math.floor(s / 3600) + ":" + String(Math.floor(s / 60) % 60).padStart(2, "0") : Math.floor(s / 60)) + ":" + String(s % 60).padStart(2, "0");
 const fmt = b => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : b >= 1e6 ? (b / 1e6).toFixed(1) + " MB" : Math.round(b / 1e3) + " KB";
 const day = iso => iso.slice(0, 10);
@@ -244,41 +260,59 @@ function tile(uuid, label = "", cls = "", star = false, title = "") {
 }
 const thumbs = uuids => uuids.length
   ? `<div class="grid">${uuids.slice(0, 300).map(u => tile(u)).join("")}</div>` +
-    (uuids.length > 300 ? `<p class="empty">… 외 ${uuids.length - 300}장</p>` : "")
-  : `<p class="empty">사진 없음</p>`;
+    (uuids.length > 300 ? `<p class="empty">${L(`… 외 ${uuids.length - 300}장`, `… and ${plural(uuids.length - 300, "more photo")}`)}</p>` : "")
+  : `<p class="empty">${L("사진 없음", "No photos")}</p>`;
 
 async function refreshStats() {
   const s = await api("summary");
-  $("#stats").textContent = `사진 ${s.count.toLocaleString()}장 · ${fmt(s.size)} · 영상 ${s.movies} · 남은 묶음 ${s.groups}` +
-    (s.deleted_bytes ? ` · 정리 ${fmt(s.deleted_bytes)}` : "");
+  $("#stats").textContent = L(`사진 ${s.count.toLocaleString()}장 · ${fmt(s.size)} · 영상 ${s.movies} · 남은 묶음 ${s.groups}`,
+    `${plural(s.count, "photo")} · ${fmt(s.size)} · ${plural(s.movies, "video")} · ${plural(s.groups, "group")} left`) +
+    (s.deleted_bytes ? L(` · 정리 ${fmt(s.deleted_bytes)}`, ` · ${fmt(s.deleted_bytes)} deleted`) : "");
 }
 
 // ── 삭제 후보 → 실제 삭제 ─────────────────────
 let CAND = new Set();  // 삭제 후보 앨범에 들어 있는 사진
+let ALBUMS = "";  // the names of those albums, for the delete warning
+function setCandidates(c) {
+  CAND = new Set(c.uuids);
+  ALBUMS = (c.albums || [L("photo-tidy 삭제 후보", "delete candidates")]).map(a => `'${a}'`).join(" + ");  // no names from an older server still running
+}
 async function refreshCandidates() {
   try {
     const c = await api("candidates");
-    CAND = new Set(c.uuids);
-    $("nav [data-tab=cands]").textContent = c.count ? `후보 ${c.count.toLocaleString()}` : "후보";
+    setCandidates(c);
+    $("nav [data-tab=cands]").textContent = L("후보", "Candidates") + (c.count ? ` ${c.count.toLocaleString()}` : "");
     const b = $("#delbtn");
     b.style.display = c.count ? "" : "none";
-    b.textContent = `🗑 삭제 후보 ${c.count}장 삭제 (${fmt(c.size)})`;
+    b.textContent = L(`🗑 삭제 후보 ${c.count}장 삭제 (${fmt(c.size)})`, `🗑 Delete ${plural(c.count, "candidate")} (${fmt(c.size)})`);
   } catch (e) { /* 앨범 조회 실패는 버튼만 숨김 */ $("#delbtn").style.display = "none"; }
 }
 $("#delbtn").onclick = async () => {
+  $("#delbtn").disabled = true;
+  try { setCandidates(await api("candidates")); }  // the warning must name what is in the albums now
+  catch (e) { return showErr(L("삭제 실패: ", "Delete failed: ") + e.message); }
+  finally { $("#delbtn").disabled = false; }
+  if (!CAND.size) return showOk(L("삭제 후보가 없습니다", "No delete candidates"));
   const remote = !["localhost", "127.0.0.1"].includes(location.hostname);
-  if (!confirm("'photo-tidy 삭제 후보' 앨범의 사진을 삭제합니다.\n" +
+  if (!confirm(L(`${ALBUMS} 앨범의 사진을 삭제합니다.\n` +
     (remote ? "⚠️ 확인 창은 Mac 화면에 뜹니다 — Mac에서 승인해야 삭제됩니다.\n" : "다음에 뜨는 macOS 확인 창에서 한 번 더 승인해야 삭제됩니다.\n") +
     "삭제된 사진은 Photos '최근 삭제된 항목'에서 30일 동안 복구할 수 있습니다.\n" +
-    "※ iCloud 공간은 '최근 삭제된 항목'을 비워야 바로 생깁니다 (안 비우면 30일 뒤 자동).")) return;
-  const b = $("#delbtn"); b.disabled = true; b.textContent = "macOS 확인 창을 기다리는 중…";
+    "※ iCloud 공간은 '최근 삭제된 항목'을 비워야 바로 생깁니다 (안 비우면 30일 뒤 자동).",
+    `Delete ALL photos and videos in the ${ALBUMS} album?\n` +
+    (remote ? "⚠️ macOS asks for confirmation on the Mac's screen. Nothing is deleted until you approve it there.\n" : "macOS will ask you to confirm once more. Nothing is deleted until you approve it.\n") +
+    "Deleted items stay in 'Recently Deleted' in Photos for 30 days, where you can recover them.\n" +
+    "Note: iCloud space is freed only when 'Recently Deleted' is emptied (automatic after 30 days)."))) return;
+  const b = $("#delbtn"); b.disabled = true; b.textContent = L("macOS 확인 창을 기다리는 중…", "Waiting for macOS confirmation…");
   try {
     const r = await post("delete", {});
-    showErr(""); showOk(r.deleted ? `${r.deleted}장 · ${fmt(r.bytes)} 삭제됨 — 공간을 바로 확보하려면 Photos › 최근 삭제된 항목 › 모두 삭제 (안 하면 30일 뒤 자동)` : "삭제된 사진 없음 (취소했거나 후보가 비어 있음)");
+    showErr(""); showOk(r.deleted
+      ? L(`${r.deleted}장 · ${fmt(r.bytes)} 삭제됨 — 공간을 바로 확보하려면 Photos › 최근 삭제된 항목 › 모두 삭제 (안 하면 30일 뒤 자동)`,
+          `Deleted ${plural(r.deleted, "item")} · ${fmt(r.bytes)}. To free the space now: Photos › Recently Deleted › Delete All (otherwise automatic after 30 days)`)
+      : L("삭제된 사진 없음 (취소했거나 후보가 비어 있음)", "Nothing was deleted (canceled, or there were no candidates)"));
     await Promise.all([refreshStats(), refreshCandidates()]);
     if (current !== "groups") openTab(current);
   } catch (e) {
-    showErr("삭제 실패: " + e.message);
+    showErr(L("삭제 실패: ", "Delete failed: ") + e.message);
   } finally { b.disabled = false; refreshCandidates(); }
 };
 
@@ -329,47 +363,50 @@ function pvVideo(u, start = false) {
         stopStoryboard(); VS = "";
         v.src = "/video/" + encodeURIComponent(u); box.classList.add("video"); v.play().catch(() => {});
       } else if (r.status === "working") {
-        VS = r.local ? " · 🎬 재생 준비 중…" : " · 🎬 iCloud에서 원본 받는 중… (4K는 몇 분 — 다른 사진 보다 와도 됨)";
+        VS = r.local ? L(" · 🎬 재생 준비 중…", " · 🎬 Preparing to play…")
+          : L(" · 🎬 iCloud에서 원본 받는 중… (4K는 몇 분 — 다른 사진 보다 와도 됨)", " · 🎬 Downloading the original from iCloud… (4K takes a few minutes; you can keep browsing)");
         setTimeout(() => check(false), 3000);
       } else if (r.status === "none") {
-        VS = r.frames ? ` · 🎬 장면 미리보기 ${r.frames}장 (▶ 재생 = iCloud 원본 받기, 몇 분)` : " · 🎬 ▶ 재생 = iCloud 원본 받기 (몇 분)";
-      } else VS = " · 🎬 실패: " + r.status.replace(/^failed: /, "");
-    } catch (e) { VS = " · 🎬 오류: " + e.message; }
+        VS = r.frames
+          ? L(` · 🎬 장면 미리보기 ${r.frames}장 (▶ 재생 = iCloud 원본 받기, 몇 분)`, ` · 🎬 ${plural(r.frames, "storyboard frame")} (▶ Play = download the iCloud original, a few minutes)`)
+          : L(" · 🎬 ▶ 재생 = iCloud 원본 받기 (몇 분)", " · 🎬 ▶ Play = download the iCloud original (a few minutes)");
+      } else VS = L(" · 🎬 실패: ", " · 🎬 Failed: ") + r.status.replace(/^failed: /, "");
+    } catch (e) { VS = L(" · 🎬 오류: ", " · 🎬 Error: ") + e.message; }
     pvCaption();
   };
   check(start);
 }
 function pvCaption() {
   const u = PV.list[PV.i];
-  const state = PV.keepSet ? (PV.keepSet.has(u) ? " · <b style='color:var(--keep)'>남김 ✓</b>" : " · <b style='color:var(--drop)'>삭제 후보 ✕</b>") : "";
+  const state = PV.keepSet ? (PV.keepSet.has(u) ? ` · <b style='color:var(--keep)'>${L("남김", "Keep")} ✓</b>` : ` · <b style='color:var(--drop)'>${L("삭제 후보", "Delete candidate")} ✕</b>`) : "";
   const gp = PV.keepSet && G.list[G.i] ? G.list[G.i].photos.find(p => p.uuid === u) : null;
   const score = gp ? ` · ${esc(scoreLabel(gp))}${gp.uuid === G.list[G.i].best ? " ★" : ""}` : "";
   $("#pv [data-a=keep]").style.display = PV.keepSet ? "" : "none";
   const cb = $("#pv [data-a=cand]");
   cb.style.display = PV.keepSet ? "none" : "";
-  cb.textContent = CAND.has(u) ? "↩ 후보에서 빼기" : "🗑 후보로";
+  cb.textContent = CAND.has(u) ? L("↩ 후보에서 빼기", "↩ Remove from candidates") : L("🗑 후보로", "🗑 Add to candidates");
   $("#pv .cap").innerHTML = `<b>${PV.i + 1}</b> / ${PV.list.length}${state}${score}${esc(VS)}` +
-    (!PV.keepSet && CAND.has(u) ? " · <b style='color:var(--drop)'>삭제 후보 ✕</b>" : "") +
-    ` <span class="key">&nbsp; <kbd>←</kbd><kbd>→</kbd> 이동` +
-    (PV.keepSet ? ` · <kbd>X</kbd> 남김/후보` : "") + ` · <kbd>Space</kbd>/<kbd>Esc</kbd> 닫기</span>`;
+    (!PV.keepSet && CAND.has(u) ? ` · <b style='color:var(--drop)'>${L("삭제 후보", "Delete candidate")} ✕</b>` : "") +
+    ` <span class="key">&nbsp; <kbd>←</kbd><kbd>→</kbd> ${L("이동", "Move")}` +
+    (PV.keepSet ? ` · <kbd>X</kbd> ${L("남김/후보", "Keep/candidate")}` : "") + ` · <kbd>Space</kbd>/<kbd>Esc</kbd> ${L("닫기", "Close")}</span>`;
 }
 async function removeCandidate(u) {  // 후보 취소 (앨범에서만 빠지고 사진은 그대로)
   try {
     await post("uncandidate", { uuids: [u] });
     CAND.delete(u);
     view.querySelectorAll(`.tile[data-uuid="${CSS.escape(u)}"]`).forEach(t => current === "cands" ? t.remove() : t.classList.remove("drop", "cand"));
-    view.querySelectorAll(`.vrow[data-uuid="${CSS.escape(u)}"]`).forEach(r => { r.classList.remove("cand"); r.querySelector(".vstate").textContent = "탭해서 선택"; });
-    pvCaption(); refreshCandidates(); showOk("후보에서 뺐어요 (사진은 그대로)");
-  } catch (e) { showErr("후보 빼기 실패: " + e.message); }
+    view.querySelectorAll(`.vrow[data-uuid="${CSS.escape(u)}"]`).forEach(r => { r.classList.remove("cand"); r.querySelector(".vstate").textContent = L("탭해서 선택", "Tap to select"); });
+    pvCaption(); refreshCandidates(); showOk(L("후보에서 뺐어요 (사진은 그대로)", "Removed from candidates (nothing was deleted)"));
+  } catch (e) { showErr(L("후보 빼기 실패: ", "Could not remove from candidates: ") + e.message); }
 }
 async function addCandidate(u) {  // 묶음 밖 사진·영상을 삭제 후보 앨범으로
   try {
     await post("candidate", { uuids: [u] });
     CAND.add(u);
     view.querySelectorAll(`.tile[data-uuid="${CSS.escape(u)}"]`).forEach(t => t.classList.add(current === "all" ? "cand" : "drop"));
-    view.querySelectorAll(`.vrow[data-uuid="${CSS.escape(u)}"]`).forEach(r => { r.classList.remove("sel"); r.classList.add("cand"); r.querySelector(".vstate").textContent = "🗑 후보"; V.sel.delete(u); updateVSel(); });
+    view.querySelectorAll(`.vrow[data-uuid="${CSS.escape(u)}"]`).forEach(r => { r.classList.remove("sel"); r.classList.add("cand"); r.querySelector(".vstate").textContent = L("🗑 후보", "🗑 Candidate"); V.sel.delete(u); updateVSel(); });
     pvCaption(); refreshCandidates();
-  } catch (e) { showErr("후보 추가 실패: " + e.message); }
+  } catch (e) { showErr(L("후보 추가 실패: ", "Could not add to candidates: ") + e.message); }
 }
 function pvOpen(list, i, keepSet = null, onMove = null) {
   if (!list.length) return;
@@ -479,28 +516,31 @@ function toggleKeep(u) {
 }
 
 function renderGroup() {
-  if (!G.list.length) { view.innerHTML = `<p class="empty">정리할 묶음이 없습니다 🎉</p>`; return; }
+  if (!G.list.length) { view.innerHTML = `<p class="empty">${L("정리할 묶음이 없습니다", "No groups left to review")} 🎉</p>`; return; }
   const g = G.list[G.i];
   const drop = g.photos.filter(p => !G.keep.has(p.uuid));
   const when = g.photos[0].date.replace("T", " ").slice(0, 16);
   view.innerHTML = `
     <div class="bar">
-      <span class="info"><span class="gnum">묶음 ${G.i + 1}</span><span class="gof">/ ${G.list.length.toLocaleString()}</span>
-        <span class="meta">${esc(when)}${g.photos[0].city ? " · " + esc(g.photos[0].city) : ""} · ${g.photos.length}장</span>
-        <span class="pill k">✓ 남김 ${G.keep.size}</span><span class="pill d">✕ 후보 ${drop.length} · ${fmt(drop.reduce((a, p) => a + p.size, 0))}</span></span>
-      <button id="prev" title="이전 묶음 (↑)">↑</button>
-      <button id="keepall">전부 남기기</button>
-      <button id="ok" class="primary">확정 <kbd>Enter</kbd></button>
-      <button id="next" title="다음 묶음 (↓)">↓</button>
+      <span class="info"><span class="gnum">${L("묶음", "Group")} ${G.i + 1}</span><span class="gof">/ ${G.list.length.toLocaleString()}</span>
+        <span class="meta">${esc(when)}${g.photos[0].city ? " · " + esc(g.photos[0].city) : ""} · ${L(`${g.photos.length}장`, plural(g.photos.length, "photo"))}</span>
+        <span class="pill k">✓ ${L(`남김 ${G.keep.size}`, `${G.keep.size} kept`)}</span><span class="pill d">✕ ${L(`후보 ${drop.length}`, plural(drop.length, "candidate"))} · ${fmt(drop.reduce((a, p) => a + p.size, 0))}</span></span>
+      <button id="prev" title="${L("이전 묶음", "Previous group")} (↑)">↑</button>
+      <button id="keepall">${L("전부 남기기", "Keep all")}</button>
+      <button id="ok" class="primary">${L("확정", "Confirm")} <kbd>Enter</kbd></button>
+      <button id="next" title="${L("다음 묶음", "Next group")} (↓)">↓</button>
     </div>
-    <div class="progress" title="이번에 정리한 묶음 ${G.done} / ${G.start}"><i style="width:${G.start ? (100 * G.done / G.start).toFixed(1) : 0}%"></i></div>
-    <p class="hint">★ 추천 = ${g.people ? "얼굴(품질·눈 뜸·웃음) 65% + Apple 사진 점수 35%" : "Apple 사진 점수(초점·조명·구도)"} · ♥ 즐겨찾기 우선 · 😑 눈 감음 · 😊 웃음</p>
-    <p class="hint touch">사진 탭 = 남김✓·후보✕ · 길게 누르기 = 크게 보기(사진 탭 = 남김/후보, 좌우로 밀어 넘기기) · 화면을 좌우로 밀면 이전/다음 묶음</p>
-    <p class="hint key"><kbd>←</kbd><kbd>→</kbd> 사진 이동 · <kbd>Space</kbd> 크게 보기 · <kbd>X</kbd>/클릭 남김✓·후보✕ · <kbd>Enter</kbd> 확정 · <kbd>↑</kbd><kbd>↓</kbd> 묶음 이동</p>
+    <div class="progress" title="${L("이번에 정리한 묶음", "Groups reviewed this session:")} ${G.done} / ${G.start}"><i style="width:${G.start ? (100 * G.done / G.start).toFixed(1) : 0}%"></i></div>
+    <p class="hint">★ ${g.people ? L("추천 = 얼굴(품질·눈 뜸·웃음) 65% + Apple 사진 점수 35%", "Best = 65% faces (quality, open eyes, smile) + 35% Apple photo score")
+      : L("추천 = Apple 사진 점수(초점·조명·구도)", "Best = Apple photo score (focus, lighting, composition)")} · ${L("♥ 즐겨찾기 우선 · 😑 눈 감음 · 😊 웃음", "♥ favorites first · 😑 eyes closed · 😊 smiling")}</p>
+    <p class="hint touch">${L("사진 탭 = 남김✓·후보✕ · 길게 누르기 = 크게 보기(사진 탭 = 남김/후보, 좌우로 밀어 넘기기) · 화면을 좌우로 밀면 이전/다음 묶음",
+      "Tap a photo = keep ✓ / candidate ✕ · Long-press = preview (tap = keep/candidate, swipe = browse) · Swipe the screen left or right = next/previous group")}</p>
+    <p class="hint key">${L("<kbd>←</kbd><kbd>→</kbd> 사진 이동 · <kbd>Space</kbd> 크게 보기 · <kbd>X</kbd>/클릭 남김✓·후보✕ · <kbd>Enter</kbd> 확정 · <kbd>↑</kbd><kbd>↓</kbd> 묶음 이동",
+      "<kbd>←</kbd><kbd>→</kbd> Move between photos · <kbd>Space</kbd> Preview · <kbd>X</kbd>/click Keep ✓ / candidate ✕ · <kbd>Enter</kbd> Confirm · <kbd>↑</kbd><kbd>↓</kbd> Previous/next group")}</p>
     <div class="grid">${g.photos.map(p =>
       tile(p.uuid, scoreLabel(p), G.keep.has(p.uuid) ? "keep" : "drop", p.uuid === g.best, scoreTitle(p))).join("")}</div>
-    <div class="gbar touch"><button data-g="prev">◀</button><button data-g="keepall">전부 남기기</button>
-      <button data-g="ok" class="primary">확정 ✓ (✕ ${drop.length}장)</button><button data-g="next">▶</button></div>`;
+    <div class="gbar touch"><button data-g="prev">◀</button><button data-g="keepall">${L("전부 남기기", "Keep all")}</button>
+      <button data-g="ok" class="primary">${L(`확정 ✓ (✕ ${drop.length}장)`, `Confirm ✓ (✕ ${drop.length})`)}</button><button data-g="next">▶</button></div>`;
   view.querySelectorAll("[data-g]").forEach(b => b.onclick = () =>
     ({ prev: () => move(-1), next: () => move(1), ok: confirmGroup, keepall: () => $("#keepall").click() })[b.dataset.g]());
   view.querySelectorAll(".grid .tile").forEach((t, k) => {
@@ -514,10 +554,11 @@ function renderGroup() {
   $("#keepall").onclick = () => { G.keep = new Set(g.photos.map(p => p.uuid)); confirmGroup(); };
 }
 
-const scoreLabel = p => `${Math.round(p.rank * 100)}점 · ${fmt(p.size)}` +
+const scoreLabel = p => `${L(`${Math.round(p.rank * 100)}점`, `Score ${Math.round(p.rank * 100)}`)} · ${fmt(p.size)}` +
   (p.favorite ? " ♥" : "") + (p.eyes_closed ? " 😑" : "") + (p.smile ? " 😊" : "");
-const scoreTitle = p => `Apple 사진 점수 ${p.score}` +
-  (p.face === null ? " · 얼굴 없음" : ` · 얼굴 ${p.face}${p.eyes_closed ? " (눈 감음)" : ""}${p.smile ? " (웃음)" : ""}`);
+const scoreTitle = p => `${L("Apple 사진 점수", "Apple photo score")} ${p.score}` +
+  (p.face === null ? L(" · 얼굴 없음", " · no face")
+    : ` · ${L("얼굴", "face")} ${p.face}${p.eyes_closed ? L(" (눈 감음)", " (eyes closed)") : ""}${p.smile ? L(" (웃음)", " (smiling)") : ""}`);
 
 function openGroupPreview() {
   const g = G.list[G.i];
@@ -549,8 +590,8 @@ async function confirmGroup() {
   busy = true;
   const g = G.list[G.i], idx = G.i;
   const btns = [...view.querySelectorAll("#ok, [data-g=ok]")];
-  btns.forEach(b => { b.disabled = true; b.dataset.label = b.innerHTML; b.textContent = "확정 중…"; });
-  const slow = setTimeout(() => showOk("Photos 응답을 기다리는 중… (Photos 앱이 바쁘면 몇 초 걸려요)"), 3000);
+  btns.forEach(b => { b.disabled = true; b.dataset.label = b.innerHTML; b.textContent = L("확정 중…", "Confirming…"); });
+  const slow = setTimeout(() => showOk(L("Photos 응답을 기다리는 중… (Photos 앱이 바쁘면 몇 초 걸려요)", "Waiting for Photos… (may take a few seconds if Photos is busy)")), 3000);
   const reject = g.photos.filter(p => !G.keep.has(p.uuid)).map(p => p.uuid);
   try {
     await post("mark", { group_id: g.id, reject });
@@ -565,7 +606,7 @@ async function confirmGroup() {
     refreshStats(); refreshCandidates();
     showUndo(g, idx, reject.length);
   } catch (e) {
-    showErr("확정 실패: " + e.message);
+    showErr(L("확정 실패: ", "Could not confirm: ") + e.message);
     btns.forEach(b => { b.disabled = false; b.innerHTML = b.dataset.label; });  // 실패: 같은 묶음 그대로 → 버튼 복구
   } finally {
     clearTimeout(slow);
@@ -577,7 +618,7 @@ async function confirmGroup() {
 let undoTimer = null;
 function showUndo(g, idx, n) {
   const box = $("#undo");
-  box.innerHTML = `확정됨 · ${n ? `✕ ${n}장 후보로` : "전부 남김"} <button>↩ 되돌리기</button>`;
+  box.innerHTML = `${L("확정됨", "Confirmed")} · ${n ? L(`✕ ${n}장 후보로`, `✕ ${plural(n, "candidate")}`) : L("전부 남김", "all kept")} <button>↩ ${L("되돌리기", "Undo")}</button>`;
   box.classList.add("show");
   clearTimeout(undoTimer);
   undoTimer = setTimeout(() => box.classList.remove("show"), 8000);
@@ -590,9 +631,9 @@ function showUndo(g, idx, n) {
       G.i = Math.min(idx, G.list.length - 1);
       resetKeep();
       if (current === "groups") renderGroup();
-      showOk("되돌렸어요 — 묶음을 다시 정리할 수 있어요");
+      showOk(L("되돌렸어요 — 묶음을 다시 정리할 수 있어요", "Undone. You can review this group again."));
       refreshStats(); refreshCandidates();
-    } catch (e) { showErr("되돌리기 실패: " + e.message); }
+    } catch (e) { showErr(L("되돌리기 실패: ", "Undo failed: ") + e.message); }
   };
 }
 
@@ -610,12 +651,12 @@ async function showSize(kind = "all") {
   const [s, items] = await Promise.all([api("summary"), api("size?kind=" + kind)]);
   const years = Object.entries(s.by_year);
   const max = Math.max(1, ...years.map(([, v]) => v));
-  const kinds = [["all", "전체"], ["photo", "사진"], ["movie", "영상"]];
+  const kinds = [["all", L("전체", "All")], ["photo", L("사진", "Photos")], ["movie", L("영상", "Videos")]];
   view.innerHTML = `
-    <div class="bar"><span class="info">연도별 용량</span></div>
+    <div class="bar"><span class="info">${L("연도별 용량", "Size by year")}</span></div>
     <div class="years">${years.map(([y, v]) => `<div style="height:${(v / max) * 100}%" title="${y}: ${fmt(v)}"><span>${y}</span></div>`).join("")}</div>
     <div class="bar" style="margin-top:28px">
-      <span class="info">큰 파일 상위 ${items.length}개 · ${fmt(items.reduce((a, p) => a + p.size, 0))} · 사진에 마우스 올리고 <kbd>Space</kbd> 크게 보기</span>
+      <span class="info">${L(`큰 파일 상위 ${items.length}개`, plural(items.length, "largest file"))} · ${fmt(items.reduce((a, p) => a + p.size, 0))} · ${L("사진에 마우스 올리고 <kbd>Space</kbd> 크게 보기", "hover over a photo and press <kbd>Space</kbd> to preview")}</span>
       ${kinds.map(([k, l]) => `<button data-k="${k}" class="${k === kind ? "on" : ""}">${l}</button>`).join("")}
     </div>
     <div class="grid">${items.map(p => tile(p.uuid, `${fmt(p.size)} · ${day(p.date)}${p.movie ? " · 🎬" : ""}`)).join("")}</div>`;
@@ -626,8 +667,8 @@ async function showSize(kind = "all") {
 async function showPlaces() {
   const places = await api("places");
   view.innerHTML = `<div class="rows">${places.map((p, i) =>
-    `<div class="row" data-i="${i}"><span class="grow">${esc(p.country)}${p.city ? " › " + esc(p.city) : ""}</span>` +
-    `<span class="dim">${p.count.toLocaleString()}장</span><span class="dim">${fmt(p.size)}</span></div>`).join("")}</div>
+    `<div class="row" data-i="${i}"><span class="grow">${esc(p.country || L("위치 정보 없음", "No location"))}${p.city ? " › " + esc(p.city) : ""}</span>` +
+    `<span class="dim">${L(`${p.count.toLocaleString()}장`, plural(p.count, "photo"))}</span><span class="dim">${fmt(p.size)}</span></div>`).join("")}</div>
     <div id="sub" style="margin-top:16px"></div>`;
   view.querySelectorAll(".row").forEach(r => r.onclick = () => {
     view.querySelectorAll(".row.on").forEach(x => x.classList.remove("on"));
@@ -640,9 +681,9 @@ async function showPlaces() {
 // ── 여행 ───────────────────────────────────
 async function showTrips() {
   const trips = await api("trips");
-  if (!trips.length) { view.innerHTML = `<p class="empty">감지된 여행이 없습니다 (⚙️에서 기준 조절)</p>`; return; }
+  if (!trips.length) { view.innerHTML = `<p class="empty">${L("감지된 여행이 없습니다 (⚙️에서 기준 조절)", "No trips found (adjust what counts as a trip in ⚙️)")}</p>`; return; }
   view.innerHTML = `<div class="cards">${trips.map((t, i) =>
-    `<div class="card" data-i="${i}"><b>${esc(t.name)}</b><span>${day(t.start)} ~ ${day(t.end)} · ${t.count}장 · ${fmt(t.size)}</span></div>`).join("")}</div>
+    `<div class="card" data-i="${i}"><b>${esc(t.name || L("여행", "Trip"))}</b><span>${day(t.start)} ${L("~", "–")} ${day(t.end)} · ${L(`${t.count}장`, plural(t.count, "photo"))} · ${fmt(t.size)}</span></div>`).join("")}</div>
     <div id="sub"></div>`;
   view.querySelectorAll(".card").forEach(c => c.onclick = () => {
     view.querySelectorAll(".card.on").forEach(x => x.classList.remove("on"));
@@ -653,42 +694,52 @@ async function showTrips() {
 
 // ── ⚙️ 추출 파라미터 ─────────────────────────
 const KNOBS = [
-  ["묶음 (비슷한 사진)"],
-  ["hash_max", "유사도 허용치", 0, 40, 1, "", "↑ 느슨(포즈 많이 달라도 묶음) · ↓ 엄격(거의 똑같은 것만)"],
-  ["gap_min", "연속 촬영 간격", 0.5, 60, 0.5, "분", "이 시간 안에 이어 찍어야 같은 묶음"],
-  ["near_m", "같은 장소 거리", 10, 2000, 10, "m", "GPS가 이보다 멀면 다른 묶음"],
-  ["min_group", "묶음 최소 장수", 2, 20, 1, "장", ""],
-  ["여행"],
-  ["trip_km", "집에서 거리", 10, 500, 10, "km", "모든 집에서 이만큼 떨어져야 여행"],
-  ["min_trip", "여행 최소 장수", 1, 100, 1, "장", ""],
-  ["home_days", "집 판정 촬영 일수", 5, 200, 5, "일", "서로 다른 날 이만큼 찍은 곳 = 집(여러 곳 가능)"],
+  [L("묶음 (비슷한 사진)", "Groups (similar photos)")],
+  ["hash_max", L("유사도 허용치", "Similarity tolerance"), 0, 40, 1, "", L("↑ 느슨(포즈 많이 달라도 묶음) · ↓ 엄격(거의 똑같은 것만)", "↑ Looser (groups even quite different poses) · ↓ Stricter (only near-identical photos)")],
+  ["gap_min", L("연속 촬영 간격", "Time between shots"), 0.5, 60, 0.5, L("분", " min"), L("이 시간 안에 이어 찍어야 같은 묶음", "Each shot must follow the last within this time to join its group")],
+  ["near_m", L("같은 장소 거리", "Same-place distance"), 10, 2000, 10, L("m", " m"), L("GPS가 이보다 멀면 다른 묶음", "Photos farther apart than this (by GPS) go in different groups")],
+  ["min_group", L("묶음 최소 장수", "Minimum photos per group"), 2, 20, 1, L("장", ""), ""],
+  [L("여행", "Trips")],
+  ["trip_km", L("집에서 거리", "Distance from home"), 10, 500, 10, L("km", " km"), L("모든 집에서 이만큼 떨어져야 여행", "A trip must be at least this far from every home")],
+  ["min_trip", L("여행 최소 장수", "Minimum photos per trip"), 1, 100, 1, L("장", ""), ""],
+  ["home_days", L("집 판정 촬영 일수", "Photo days that make a home"), 5, 200, 5, L("일", " days"), L("서로 다른 날 이만큼 찍은 곳 = 집(여러 곳 가능)", "A place with photos on this many different days is a home (you can have several)")],
 ];
-let ST = null, stTimer = null;
+let ST = null, stTimer = null, stSave = null;
 function renderSettings() {
   const v = ST.values;
-  $("#st").innerHTML = `<h3>⚙️ 추출 파라미터</h3>` + KNOBS.map(k => k.length === 1 ? `<div class="sec">${k[0]}</div>` :
+  $("#st").innerHTML = `<h3>⚙️ ${L("추출 파라미터", "Grouping settings")}</h3>
+    <div class="row lang"><span>${L("언어", "Language")}</span><span>${[["en", "English"], ["ko", "한국어"]].map(([l, name]) =>
+      `<button data-lang="${l}" class="${l === LANG ? "primary" : ""}">${name}</button>`).join(" ")}</span></div>` + KNOBS.map(k => k.length === 1 ? `<div class="sec">${k[0]}</div>` :
     `<label><div class="row"><span>${k[1]}</span><b id="v_${k[0]}">${v[k[0]]}${k[5]}</b></div>
       <input type="range" data-k="${k[0]}" min="${k[2]}" max="${k[3]}" step="${k[4]}" value="${v[k[0]]}">
       ${k[6] ? `<div class="help">${k[6]}</div>` : ""}</label>`).join("") +
-    `<div class="res" id="st_res">묶음 <b>${ST.groups}</b>개 · 여행 <b>${ST.trips}</b>개</div>
-     <div class="bar" style="margin:10px 0 0"><span class="info"></span><button id="st_def">기본값으로</button><button id="st_close" class="primary">닫기</button></div>`;
+    `<div class="res" id="st_res">${L(`묶음 <b>${ST.groups}</b>개 · 여행 <b>${ST.trips}</b>개`, `Groups: <b>${ST.groups}</b> · Trips: <b>${ST.trips}</b>`)}</div>
+     <div class="bar" style="margin:10px 0 0"><span class="info"></span><button id="st_def">${L("기본값으로", "Reset to defaults")}</button><button id="st_close" class="primary">${L("닫기", "Close")}</button></div>`;
   $("#st").querySelectorAll("input[type=range]").forEach(inp => inp.oninput = () => {
     const k = inp.dataset.k, knob = KNOBS.find(x => x[0] === k);
     $("#v_" + k).textContent = inp.value + knob[5];
-    $("#st_res").textContent = "다시 계산 중…";
+    $("#st_res").textContent = L("다시 계산 중…", "Recalculating…");
     clearTimeout(stTimer);
-    stTimer = setTimeout(() => applySettings({ [k]: Number(inp.value) }), 250);
+    stSave = () => { clearTimeout(stTimer); stSave = null; return applySettings({ [k]: Number(inp.value) }); };
+    stTimer = setTimeout(stSave, 250);
   });
   $("#st_def").onclick = () => applySettings(ST.defaults, true);
   $("#st_close").onclick = closeSettings;
+  $("#st").querySelectorAll("[data-lang]").forEach(b => b.onclick = async () => {
+    if (b.dataset.lang === LANG) return;
+    if (!store.set("lang", b.dataset.lang))
+      return showErr(L("언어를 저장할 수 없음 — 이 브라우저에서 사이트 데이터 저장이 꺼져 있어요", "Couldn't save the language: this browser blocks site data"));
+    if (stSave) await stSave();  // a slider moved just now
+    location.hash = current; location.reload();  // same tab, every text redrawn
+  });
 }
 async function applySettings(body, rerender = false) {
   try {
     ST = await post("settings", body);
     if (rerender) renderSettings();
-    else $("#st_res").innerHTML = `묶음 <b>${ST.groups}</b>개 · 여행 <b>${ST.trips}</b>개`;
+    else $("#st_res").innerHTML = L(`묶음 <b>${ST.groups}</b>개 · 여행 <b>${ST.trips}</b>개`, `Groups: <b>${ST.groups}</b> · Trips: <b>${ST.trips}</b>`);
     refreshStats();
-  } catch (e) { showErr("설정 실패: " + e.message); }
+  } catch (e) { showErr(L("설정 실패: ", "Couldn't change settings: ") + e.message); }
 }
 async function openSettings() { ST = await api("settings"); renderSettings(); $("#st").classList.add("open"); }
 function closeSettings() { $("#st").classList.remove("open"); openTab(current); }  // 바뀐 기준으로 현재 탭 새로 그림
@@ -696,8 +747,10 @@ $("#stbtn").onclick = () => $("#st").classList.contains("open") ? closeSettings(
 
 // ── 탭 / 키보드 ─────────────────────────────
 // ── 📷 전체: 묶음 밖 사진도 빠르게 골라 후보로 ─────────────
-const FL = [["all", "전체"], ["screenshot", "📱 스크린샷"], ["fail", "😵 실패작"], ["burst", "💥 연사 나머지"], ["movie", "🎬 영상"], ["old", "오래된 순"]];
+const FL = [["all", L("전체", "All")], ["screenshot", L("📱 스크린샷", "📱 Screenshots")], ["fail", L("😵 실패작", "😵 Failed shots")],
+  ["burst", L("💥 연사 나머지", "💥 Burst leftovers")], ["movie", L("🎬 영상", "🎬 Videos")], ["old", L("오래된 순", "Oldest first")]];
 const BY_MONTH = ["all", "old", "screenshot", "burst"];  // 날짜순 필터만 월별 제목
+const monthName = m => L(`${m.replace("-", "년 ")}월`, new Date(m.slice(0, 4), m.slice(5) - 1).toLocaleDateString("en-US", { month: "short", year: "numeric" }));  // "2026-12" → "Dec 2026"
 const A = { filter: "all", offset: 0, total: 0, sel: new Set(), sizes: {}, loading: false };
 async function showAll(filter = A.filter) {
   if (filter !== A.filter) A.sel.clear();
@@ -706,9 +759,10 @@ async function showAll(filter = A.filter) {
   view.innerHTML = `
     <div class="bar chips">${FL.filter(([k]) => k === "all" || f[k].count).map(([k, l]) =>
       `<button data-f="${k}" class="${k === filter ? "on" : ""}">${l} ${f[k].count.toLocaleString()} · ${fmt(f[k].size)}</button>`).join("")}</div>
-    <p class="hint">탭·클릭 = 선택 ✕ · 길게 누르기(마우스: 올리고 <kbd>Space</kbd>) = 크게 보기 · 월 제목 버튼 = 그 달 전부 선택/해제 · 고른 사진은 아래 버튼으로 삭제 후보에</p>
+    <p class="hint">${L("탭·클릭 = 선택 ✕ · 길게 누르기(마우스: 올리고 <kbd>Space</kbd>) = 크게 보기 · 월 제목 버튼 = 그 달 전부 선택/해제 · 고른 사진은 아래 버튼으로 삭제 후보에",
+      "Tap or click = select ✕ · touch and hold (mouse: hover and press <kbd>Space</kbd>) = preview · button next to a month = select or deselect that month · then add your selection to the delete candidates with the button below")}</p>
     <div id="allgrid"></div><div id="more"></div><div style="height:90px"></div>
-    <div class="gbar"><button data-a2="selall">이 필터 전부 선택</button><button data-a2="clear">선택 해제</button>
+    <div class="gbar"><button data-a2="selall">${L("이 필터 전부 선택", "Select all in filter")}</button><button data-a2="clear">${L("선택 해제", "Deselect all")}</button>
       <button data-a2="send" class="primary"></button></div>`;
   view.querySelectorAll("[data-f]").forEach(b => b.onclick = () => showAll(b.dataset.f));
   view.querySelectorAll("[data-a2]").forEach(b => b.onclick = () => allAction(b.dataset.a2));
@@ -733,14 +787,14 @@ async function loadMore() {
       const m = BY_MONTH.includes(A.filter) ? p.date.slice(0, 7) : "x";
       let grid = box.querySelector(`.grid[data-m="${m}"]`);
       if (!grid) {
-        box.insertAdjacentHTML("beforeend", (m === "x" ? "" : `<h3 class="month">${m.replace("-", "년 ")}월 <button data-m="${m}">이 달 전부 선택</button></h3>`) +
+        box.insertAdjacentHTML("beforeend", (m === "x" ? "" : `<h3 class="month">${monthName(m)} <button data-m="${m}">${L("이 달 전부 선택", "Select month")}</button></h3>`) +
           `<div class="grid" data-m="${m}"></div>`);
         grid = box.lastElementChild;
       }
       grid.insertAdjacentHTML("beforeend", tile(p.uuid, fmt(p.size) + (p.movie ? " · 🎬" : ""), A.sel.has(p.uuid) ? "drop" : ""));
     }
     const more = $("#more");
-    more.innerHTML = A.offset < A.total ? `<button id="moreBtn">더 보기 (${(A.total - A.offset).toLocaleString()}장 남음)</button>` : "";
+    more.innerHTML = A.offset < A.total ? `<button id="moreBtn">${L(`더 보기 (${(A.total - A.offset).toLocaleString()}장 남음)`, `Show more (${(A.total - A.offset).toLocaleString()} left)`)}</button>` : "";
     if ($("#moreBtn")) {
       $("#moreBtn").onclick = loadMore;
       new IntersectionObserver((es, ob) => { if (es[0].isIntersecting) { ob.disconnect(); loadMore(); } }).observe($("#moreBtn"));  // 스크롤하면 자동으로 이어서
@@ -760,7 +814,7 @@ function updateSel() {
   if (!b) return;
   const known = [...A.sel].filter(u => u in A.sizes);
   b.disabled = !A.sel.size;
-  b.textContent = `✕ ${A.sel.size.toLocaleString()}장 후보로 (${fmt(known.reduce((s, u) => s + A.sizes[u], 0))}${known.length < A.sel.size ? "+" : ""})`;
+  b.textContent = L(`✕ ${A.sel.size.toLocaleString()}장 후보로`, `✕ Add ${plural(A.sel.size, "item")} to candidates`) + ` (${fmt(known.reduce((s, u) => s + A.sizes[u], 0))}${known.length < A.sel.size ? "+" : ""})`;
 }
 async function allAction(a) {
   if (a === "clear") { const was = [...A.sel]; A.sel.clear(); was.forEach(markSel); return updateSel(); }
@@ -772,13 +826,14 @@ async function allAction(a) {
   }
   if (a === "send" && A.sel.size) {
     const b = view.querySelector("[data-a2=send]"), us = [...A.sel];
-    b.disabled = true; b.textContent = `보내는 중… (${us.length.toLocaleString()}장)`;
+    b.disabled = true; b.textContent = L(`보내는 중… (${us.length.toLocaleString()}장)`, `Adding ${plural(us.length, "item")}…`);
     try {
       await post("candidate", { uuids: us });
       us.forEach(u => { CAND.add(u); A.sel.delete(u); view.querySelectorAll(`.tile[data-uuid="${CSS.escape(u)}"]`).forEach(t => { t.classList.remove("drop"); t.classList.add("cand"); }); });
-      showOk(`✕ ${us.length.toLocaleString()}장을 삭제 후보로 보냄 — 🗑 후보 탭에서 확인 후 삭제`);
+      showOk(L(`✕ ${us.length.toLocaleString()}장을 삭제 후보로 보냄 — 🗑 후보 탭에서 확인 후 삭제`,
+        `✕ Added ${plural(us.length, "item")} to the delete candidates — review and delete in the 🗑 Candidates tab`));
       refreshCandidates();
-    } catch (e) { showErr("후보 보내기 실패: " + e.message); }
+    } catch (e) { showErr(L("후보 보내기 실패: ", "Couldn't add to candidates: ") + e.message); }
     updateSel();
   }
 }
@@ -789,9 +844,10 @@ async function showVideos() {
   Object.assign(V, { offset: 0, total: 0, loading: false, list: [] });
   view.innerHTML = `
     <div class="bar"><span class="info" id="vinfo"></span></div>
-    <p class="hint">왼쪽(크기·날짜) 탭 = 선택 ✕ · 장면 줄 탭 = 크게 보기(▶ 재생 가능) · 큰 영상부터 정리하면 공간이 가장 많이 생겨요</p>
+    <p class="hint">${L("왼쪽(크기·날짜) 탭 = 선택 ✕ · 장면 줄 탭 = 크게 보기(▶ 재생 가능) · 큰 영상부터 정리하면 공간이 가장 많이 생겨요",
+      "Tap the left side (size, date) = select ✕ · tap the frames = preview (▶ to play) · clearing the biggest videos first frees the most space")}</p>
     <div id="vlist"></div><div id="vmore"></div><div style="height:90px"></div>
-    <div class="gbar"><button data-v="clear">선택 해제</button><button data-v="send" class="primary"></button></div>`;
+    <div class="gbar"><button data-v="clear">${L("선택 해제", "Deselect all")}</button><button data-v="send" class="primary"></button></div>`;
   view.querySelectorAll("[data-v]").forEach(b => b.onclick = () => videoAction(b.dataset.v));
   $("#vlist").onclick = e => {
     const row = e.target.closest(".vrow");
@@ -801,7 +857,7 @@ async function showVideos() {
     if (CAND.has(u)) return;
     V.sel.has(u) ? V.sel.delete(u) : V.sel.add(u);
     row.classList.toggle("sel", V.sel.has(u));
-    row.querySelector(".vstate").textContent = V.sel.has(u) ? "✕ 선택됨" : "탭해서 선택";
+    row.querySelector(".vstate").textContent = V.sel.has(u) ? L("✕ 선택됨", "✕ Selected") : L("탭해서 선택", "Tap to select");
     updateVSel();
   };
   await loadVideos();
@@ -815,19 +871,19 @@ async function loadVideos() {
     V.total = r.total; V.offset += r.items.length;
     const box = $("#vlist");
     if (!box) return;
-    $("#vinfo").innerHTML = `<span class="gnum">영상 ${r.total.toLocaleString()}개</span><span class="meta">${fmt(r.size)} · 큰 것부터</span>`;
+    $("#vinfo").innerHTML = `<span class="gnum">${L(`영상 ${r.total.toLocaleString()}개`, plural(r.total, "video"))}</span><span class="meta">${fmt(r.size)} · ${L("큰 것부터", "largest first")}</span>`;
     for (const p of r.items) {
       V.sizes[p.uuid] = p.size; V.list.push(p.uuid);
       const u = encodeURIComponent(p.uuid), c = CAND.has(p.uuid), s = V.sel.has(p.uuid);
       const strip = p.frames ? Array.from({ length: p.frames }, (_, i) => `<img loading="lazy" draggable="false" src="/frame/${u}/${i}">`).join("")
-                             : `<img loading="lazy" draggable="false" src="/thumb/${u}"><span class="nof">장면 미리보기 없음 — 탭해서 크게 보기</span>`;
+                             : `<img loading="lazy" draggable="false" src="/thumb/${u}"><span class="nof">${L("장면 미리보기 없음 — 탭해서 크게 보기", "No storyboard frames — tap to preview")}</span>`;
       box.insertAdjacentHTML("beforeend", `<div class="vrow${s ? " sel" : ""}${c ? " cand" : ""}" data-uuid="${esc(p.uuid)}">
         <div class="vinfo"><b>${p.favorite ? "♥ " : ""}${fmt(p.size)}</b><span>${p.duration ? clock(p.duration) + " · " : ""}${day(p.date)}${p.city ? " · " + esc(p.city) : ""}</span>
-          <span class="vstate">${c ? "🗑 후보" : s ? "✕ 선택됨" : "탭해서 선택"}</span></div>
+          <span class="vstate">${c ? L("🗑 후보", "🗑 Candidate") : s ? L("✕ 선택됨", "✕ Selected") : L("탭해서 선택", "Tap to select")}</span></div>
         <div class="vstrip">${strip}</div></div>`);
     }
     const more = $("#vmore");
-    more.innerHTML = V.offset < V.total ? `<button id="vmoreBtn">더 보기 (${(V.total - V.offset).toLocaleString()}개 남음)</button>` : "";
+    more.innerHTML = V.offset < V.total ? `<button id="vmoreBtn">${L(`더 보기 (${(V.total - V.offset).toLocaleString()}개 남음)`, `Show more (${(V.total - V.offset).toLocaleString()} left)`)}</button>` : "";
     if ($("#vmoreBtn")) {
       $("#vmoreBtn").onclick = loadVideos;
       new IntersectionObserver((es, ob) => { if (es[0].isIntersecting) { ob.disconnect(); loadVideos(); } }).observe($("#vmoreBtn"));
@@ -838,41 +894,44 @@ function updateVSel() {
   const b = view.querySelector("[data-v=send]");
   if (!b) return;
   b.disabled = !V.sel.size;
-  b.textContent = `✕ ${V.sel.size}개 후보로 (${fmt([...V.sel].reduce((a, u) => a + (V.sizes[u] || 0), 0))})`;
+  b.textContent = L(`✕ ${V.sel.size}개 후보로`, `✕ Add ${plural(V.sel.size, "video")} to candidates`) + ` (${fmt([...V.sel].reduce((a, u) => a + (V.sizes[u] || 0), 0))})`;
 }
 async function videoAction(a) {
   if (a === "clear") {
     V.sel.clear();
-    view.querySelectorAll(".vrow.sel").forEach(r => { r.classList.remove("sel"); r.querySelector(".vstate").textContent = "탭해서 선택"; });
+    view.querySelectorAll(".vrow.sel").forEach(r => { r.classList.remove("sel"); r.querySelector(".vstate").textContent = L("탭해서 선택", "Tap to select"); });
     return updateVSel();
   }
   if (a !== "send" || !V.sel.size) return;
   const b = view.querySelector("[data-v=send]"), us = [...V.sel], size = us.reduce((s, u) => s + (V.sizes[u] || 0), 0);
-  b.disabled = true; b.textContent = `보내는 중… (${us.length}개)`;
+  b.disabled = true; b.textContent = L(`보내는 중… (${us.length}개)`, `Adding ${plural(us.length, "video")}…`);
   try {
     await post("candidate", { uuids: us });
     us.forEach(u => {
       CAND.add(u); V.sel.delete(u);
-      view.querySelectorAll(`.vrow[data-uuid="${CSS.escape(u)}"]`).forEach(r => { r.classList.remove("sel"); r.classList.add("cand"); r.querySelector(".vstate").textContent = "🗑 후보"; });
+      view.querySelectorAll(`.vrow[data-uuid="${CSS.escape(u)}"]`).forEach(r => { r.classList.remove("sel"); r.classList.add("cand"); r.querySelector(".vstate").textContent = L("🗑 후보", "🗑 Candidate"); });
     });
-    showOk(`✕ 영상 ${us.length}개 (${fmt(size)})를 후보로 — 🗑 후보 탭에서 확인 후 삭제`);
+    showOk(L(`✕ 영상 ${us.length}개 (${fmt(size)})를 후보로 — 🗑 후보 탭에서 확인 후 삭제`,
+      `✕ Added ${plural(us.length, "video")} (${fmt(size)}) to the delete candidates — review and delete in the 🗑 Candidates tab`));
     refreshCandidates();
-  } catch (e) { showErr("후보 보내기 실패: " + e.message); }
+  } catch (e) { showErr(L("후보 보내기 실패: ", "Couldn't add to candidates: ") + e.message); }
   updateVSel();
 }
 
 // ── 삭제 후보 ────────────────────────────────
 async function showCands() {
   const c = await api("candidates");
-  CAND = new Set(c.uuids);
-  if (!c.count) { view.innerHTML = `<p class="empty">삭제 후보가 없습니다</p>`; return; }
+  setCandidates(c);
+  if (!c.count) { view.innerHTML = `<p class="empty">${L("삭제 후보가 없습니다", "No delete candidates")}</p>`; return; }
   view.innerHTML = `
-    <div class="bar"><span class="info">삭제 후보 ${c.count}장 · ${fmt(c.size)} — 지우기 전에 한 번 더 확인</span>
-      <button id="candDel" class="danger">🗑 전부 삭제 (Mac에서 승인)</button></div>
-    <p class="hint">사진 탭 = 크게 보기(↩ 후보에서 빼기 버튼) · 모서리 <b>↩</b> = 바로 후보에서 빼기 (사진은 그대로) ·
-      삭제한 사진은 Photos '최근 삭제된 항목'에 30일 남아 iCloud 공간을 차지 — 바로 확보하려면 거기서 비우기</p>
+    <div class="bar"><span class="info">${L(`삭제 후보 ${c.count}장`, plural(c.count, "delete candidate"))} · ${fmt(c.size)} — ${L("지우기 전에 한 번 더 확인", "check once more before deleting")}</span>
+      <button id="candDel" class="danger">${L("🗑 전부 삭제 (Mac에서 승인)", "🗑 Delete all candidates (approve on the Mac)")}</button></div>
+    <p class="hint">${L(`사진 탭 = 크게 보기(↩ 후보에서 빼기 버튼) · 모서리 <b>↩</b> = 바로 후보에서 빼기 (사진은 그대로) ·
+      삭제한 사진은 Photos '최근 삭제된 항목'에 30일 남아 iCloud 공간을 차지 — 바로 확보하려면 거기서 비우기`,
+      `Tap a photo = preview (you can also remove it from candidates there) · corner <b>↩</b> = remove from candidates right away (the photo stays in your library) ·
+      Deleted items stay in "Recently Deleted" in Photos for 30 days and still use iCloud space — empty it there to free the space now`)}</p>
     <div class="grid">${c.items.map(p => tile(p.uuid, fmt(p.size) + (p.movie ? " · 🎬" : ""))
-      .replace('<span class="badge"></span>', '<button class="undo" title="후보에서 빼기">↩</button>')).join("")}</div>`;
+      .replace('<span class="badge"></span>', `<button class="undo" title="${L("후보에서 빼기", "Remove from candidates")}">↩</button>`)).join("")}</div>`;
   $("#candDel").onclick = () => $("#delbtn").click();
   view.querySelectorAll(".tile .undo").forEach(b => b.onclick = e => { e.stopPropagation(); removeCandidate(b.closest(".tile").dataset.uuid); });
 }
@@ -882,7 +941,7 @@ let current = "groups";
 async function openTab(tab) {
   current = tab;
   document.querySelectorAll("nav button[data-tab]").forEach(b => b.classList.toggle("on", b.dataset.tab === tab));
-  view.innerHTML = `<p class="empty">불러오는 중…</p>`;
+  view.innerHTML = `<p class="empty">${L("불러오는 중…", "Loading…")}</p>`;
   try { await tabs[tab](); } catch (e) { showErr(e.message); }
 }
 document.querySelectorAll("nav button[data-tab]").forEach(b => b.onclick = () => openTab(b.dataset.tab));
@@ -916,10 +975,10 @@ $("#reloadbtn").onclick = async () => {
   const b = $("#reloadbtn"); b.disabled = true; b.textContent = "…";
   try {
     const r = await post("reload", {});
-    showOk(`라이브러리 다시 읽음: 사진 ${r.count.toLocaleString()}장`);
+    showOk(L(`라이브러리 다시 읽음: 사진 ${r.count.toLocaleString()}장`, `Library reloaded: ${plural(r.count, "photo")}`));
     await Promise.all([refreshStats(), refreshCandidates()]);
     openTab(current);
-  } catch (e) { showErr("새로고침 실패: " + e.message); }
+  } catch (e) { showErr(L("새로고침 실패: ", "Couldn't reload: ") + e.message); }
   finally { b.disabled = false; b.textContent = "⟳"; }
 };
 refreshStats().catch(e => showErr(e.message));

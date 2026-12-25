@@ -7,6 +7,7 @@ from http.server import ThreadingHTTPServer
 
 import pytest
 
+from photo_tidy import lang
 from photo_tidy.analyze import Photo
 from photo_tidy.server import App, make_handler
 
@@ -196,14 +197,15 @@ def test_candidates_and_delete(tmp_path):
         return uuids[:2]  # 앨범 3장 중 2장만 라이브러리에 실재해서 삭제됐다고 가정
 
     app = App(series(5), lambda u: None, tmp_path / "s.json",
-              list_album=lambda: ["u0", "u1", "u2"], delete=fake_delete)
+              list_albums=lambda: {"old": ["u0", "u1"], "empty": [], "new": ["u1", "u2"]}, delete=fake_delete)
     base, srv = serve(app)
     try:
         c = json.loads(get(base + "/api/candidates")[1])
         assert (c["count"], c["size"], c["uuids"]) == (3, 30, ["u0", "u1", "u2"])
+        assert c["albums"] == ["old", "new"]  # named in the delete warning
         code, r = post(base + "/api/delete", {})
         assert code == 200 and r == {"deleted": 2, "bytes": 20}
-        assert deleted_calls == [["u0", "u1", "u2"]]
+        assert deleted_calls == [["u0", "u1", "u2"]]  # both albums, each photo once
         s = json.loads(get(base + "/api/summary")[1])
         assert s["count"] == 3 and "u0" not in app.by_uuid
         with pytest.raises(urllib.error.HTTPError) as e:
@@ -217,7 +219,7 @@ def test_delete_failure_reports_500(tmp_path):
     def boom(uuids):
         raise RuntimeError("사진 접근 권한 없음")
 
-    base, srv = serve(App(series(), lambda u: None, tmp_path / "s.json", list_album=lambda: ["u0"], delete=boom))
+    base, srv = serve(App(series(), lambda u: None, tmp_path / "s.json", list_albums=lambda: {"a": ["u0"]}, delete=boom))
     try:
         code, r = post(base + "/api/delete", {})
         assert code == 500 and "권한" in r["error"]
@@ -277,7 +279,7 @@ def test_delete_evicts_previews(tmp_path):
     pdir.mkdir()
     (pdir / "u0.jpg").write_bytes(b"j")
     app = App(series(4), lambda u: None, tmp_path / "s.json", preview_dir=pdir,
-              list_album=lambda: ["u0"], delete=lambda uuids: uuids)
+              list_albums=lambda: {"a": ["u0"]}, delete=lambda uuids: uuids)
     app.delete_candidates()
     assert not (pdir / "u0.jpg").exists()
 
@@ -321,7 +323,7 @@ class FakeVideos:
 def test_add_candidates_from_any_tab(tmp_path):
     added = []
     ps = series(2) + [Photo(uuid="m", date=T0 + timedelta(days=1), size=10, is_movie=True)]
-    base, srv = serve(App(ps, added.append, tmp_path / "s.json", list_album=lambda: ["m"]))
+    base, srv = serve(App(ps, added.append, tmp_path / "s.json", list_albums=lambda: {"a": ["m"]}))
     try:
         assert post(base + "/api/candidate", {"uuids": ["m"]}) == (200, {"ok": True, "added": 1})
         assert added == [["m"]]
@@ -389,7 +391,7 @@ def test_reload_library(tmp_path):
 def test_uncandidate_and_candidates_tab_items(tmp_path):
     removed = []
     ps = series(3)
-    base, srv = serve(App(ps, lambda u: None, tmp_path / "s.json", list_album=lambda: ["u1", "elsewhere"],
+    base, srv = serve(App(ps, lambda u: None, tmp_path / "s.json", list_albums=lambda: {"a": ["u1", "elsewhere"]},
                           remove_from_album=lambda uuids: removed.append(uuids) or len(uuids)))
     try:
         c = json.loads(get(base + "/api/candidates")[1])
@@ -479,7 +481,7 @@ def test_videos_list_sorted_with_frames(tmp_path):
 def test_delete_reports_and_accumulates_freed_bytes(tmp_path):
     stats = tmp_path / "stats.json"
     mk = lambda: App(series(4), lambda u: None, tmp_path / "s.json", stats_file=stats,  # noqa: E731
-                     list_album=lambda: ["u0", "u1"], delete=lambda uuids: uuids)
+                     list_albums=lambda: {"a": ["u0", "u1"]}, delete=lambda uuids: uuids)
     app = mk()
     assert app.get("summary", {})["deleted_bytes"] == 0
     assert app.delete_candidates() == {"deleted": 2, "bytes": 20}
@@ -497,3 +499,11 @@ def test_already_running_detects_wildcard_listener():
     assert already_running(port)
     s.close()
     assert not already_running(port)
+
+
+@pytest.mark.parametrize("language, unknown, bad", [("ko", "모르는 사진", "잘못된 요청"), ("en", "Unknown photo", "Bad request")])
+def test_errors_follow_language(language, unknown, bad, env, monkeypatch):
+    monkeypatch.setattr(lang, "current", lambda: language)
+    base, *_ = env
+    assert post(base + "/api/candidate", {"uuids": ["nope"]}) == (400, {"error": unknown})
+    assert post(base + "/api/candidate", {}) == (400, {"error": bad})

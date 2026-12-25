@@ -4,7 +4,7 @@ Tidy your **iCloud / Mac Photos** library from a local web UI — on your Mac, o
 
 > 한국어 요약: Mac 사진 앱(= iCloud 사진 = iPhone 갤러리) 라이브러리를 로컬 웹 화면에서 정리하는 도구.
 > 같은 장소에서 연달아 찍은 비슷한 사진 묶음에서 베스트만 남기고, 스크린샷·실패작·큰 영상을 골라내고, 삭제 후보를 모아 한 번에 지웁니다.
-> 화면(UI)은 한국어입니다.
+> 화면(UI)은 한국어와 영어를 지원합니다 (브라우저 언어를 따르며 ⚙️에서 변경).
 
 ## What it does
 
@@ -18,11 +18,13 @@ Tidy your **iCloud / Mac Photos** library from a local web UI — on your Mac, o
 
 Nothing is deleted until you press 🗑 and approve the **macOS confirmation dialog**. Deleted items stay in Photos › *Recently Deleted* for 30 days — and keep using iCloud storage until you empty it there.
 
+The UI is in **English and Korean**: it follows your browser's language, and you can switch it in ⚙️.
+
 Everything runs **locally** on your Mac. No photos or metadata are uploaded anywhere.
 
 ## Screenshots
 
-Captured from the synthetic demo library (`uv run python tests/demo.py`), so no real photos appear.
+Captured from the synthetic demo library (`uv run python tests/demo.py`), so no real photos appear. They show the Korean UI.
 
 | Similar groups — ★ best shot suggested, the rest marked ✕ | Large preview (`Space` / long-press) |
 |---|---|
@@ -44,10 +46,18 @@ Culling one group: `→` `→` `X` keeps a second shot, `Space` checks it large,
 flowchart LR
   A["Photos library<br/>(read-only, osxphotos)"] --> B["pHash + time + GPS<br/>→ similar groups, trips, filters"]
   B --> C["Web UI<br/>★ best shot suggested"]
-  C -->|"Enter / tap"| D["Album<br/>“photo-tidy 삭제 후보”"]
+  C -->|"Enter / tap"| D["Album<br/>“photo-tidy delete candidates”"]
   D -->|"🗑 + macOS confirm dialog"| E["Photos › Recently Deleted<br/>(30 days)"]
   C -. "↩ undo (8 s) / ↩ in Candidates" .-> B
 ```
+
+### Language
+
+| Text | Language |
+|---|---|
+| Web UI | the browser's language (Korean, or English for everything else) until you switch it in ⚙️; remembered per browser |
+| Terminal, server errors, helper app | the Mac's language |
+| Album name | an existing album is reused; a new one is “photo-tidy 삭제 후보” on a Korean Mac and “photo-tidy delete candidates” elsewhere. If both exist, candidates in either are shown and deleted |
 
 ## Requirements
 
@@ -70,7 +80,7 @@ The first run computes perceptual hashes of your thumbnails (≈1 min per 20k ph
 |---|---|---|
 | **Full Disk Access** for your terminal app | read the Photos library database (read-only) | System Settings › Privacy & Security › Full Disk Access |
 | **Photos** for the `photo-tidy` helper | high-res previews, album add/remove, deleting | prompted the first time the helper runs |
-| **Automation › Photos** (fallback only) | album add via AppleScript if the helper is unavailable | prompted when needed |
+| **Automation › Photos** | list the candidates album; add to it via AppleScript if the helper is unavailable | prompted when needed |
 
 If you have an *Apple Development* signing certificate, the helper is signed with it so the Photos permission survives rebuilds; otherwise it is ad-hoc signed (you may be asked again after an update).
 
@@ -114,14 +124,14 @@ photo-tidy --undo-dates                  # restore the original dates
 
 ```text
 $ photo-tidy --fix-dates
-Photos 라이브러리 읽는 중…
-날짜가 '가져온 날'로 된 사진 3374장 — 복원 가능 3331장, 단서 없음 43장 (저장·받은 이미지 등)
-  exact       54장
-  day        949장
-  month     2301장
-  season      48장
-  year         6장
-→ 사진별 계획: ~/.photo_tidy/dates-plan.csv
+Reading the Photos library…
+3,374 photos dated by import day — 3,331 recoverable, 43 with no clue (saved or received images, etc.)
+  exact       54
+  day        949
+  month     2301
+  season      48
+  year         6
+→ Per-photo plan: ~/.photo_tidy/dates-plan.csv
 ```
 
 ```mermaid
@@ -178,7 +188,7 @@ uv run pytest -q              # unit + HTTP tests (no Photos access needed)
 uv run python tests/demo.py   # synthetic library UI at http://localhost:8799
 ```
 
-Structure: `library.py` (Photos access, hashing, PhotoKit helper) → `analyze.py` (grouping, best shot, trips, places — pure functions) → `dates.py` (capture-date recovery) → `server.py` (stdlib HTTP API + CLI) → `autostart.py` (login item) → `static/index.html` (vanilla JS). Tabs are deep-linkable: `http://localhost:8765/#videos`.
+Structure: `library.py` (Photos access, hashing, PhotoKit helper) → `analyze.py` (grouping, best shot, trips, places — pure functions) → `dates.py` (capture-date recovery) → `server.py` (stdlib HTTP API + CLI) → `autostart.py` (login item) → `static/index.html` (vanilla JS). UI text is written as `L("한국어", "English")` in `index.html` and in Python (`lang.py`). Tabs are deep-linkable: `http://localhost:8765/#videos`.
 
 ## License
 

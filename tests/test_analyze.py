@@ -69,6 +69,12 @@ def test_two_homes_are_not_trips_but_big_trip_is():
     assert t["name"] == "Paris" and len(t["photos"]) == 600
 
 
+def test_trip_without_city_has_empty_name():
+    away = [ph(100 + i, minutes=60 * 24 * 20 + i, gps=JEJU) for i in range(6)]
+    (t,) = trips([ph(i, minutes=i * 60 * 24) for i in range(10)] + away)
+    assert t["name"] == ""  # the page supplies the label in its own language
+
+
 def test_short_trip_ignored_and_empty_library():
     photos = [ph(i, minutes=i) for i in range(5)] + [ph(9, minutes=60 * 24 * 3, gps=JEJU)]
     assert trips(photos) == []
@@ -80,7 +86,7 @@ def test_places_and_size_by_year():
     photos = [ph(0, city="서울", country="대한민국"), ph(1, city="서울", country="대한민국"), ph(2, gps=None)]
     p = places(photos)
     assert (p[0]["country"], p[0]["city"], p[0]["count"], p[0]["size"]) == ("대한민국", "서울", 2, 2000)
-    assert p[1]["country"] == "위치 정보 없음" and p[1]["lat"] is None
+    assert p[1]["country"] == "" and p[1]["lat"] is None
     assert size_by_year(photos) == {2026: 3000}
 
 

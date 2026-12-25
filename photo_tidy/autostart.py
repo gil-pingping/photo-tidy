@@ -37,6 +37,11 @@ func openLog() {
     log.seekToEndOfFile()
 }
 func say(_ s: String) { log.write("\(s)\n".data(using: .utf8)!) }
+// Same helper as in library.HELPER_SWIFT
+func L(_ ko: String, _ en: String) -> String {
+    let lang = Locale.preferredLanguages.first ?? ""
+    return lang == "ko" || lang.hasPrefix("ko-") ? ko : en
+}
 let args = Array(CommandLine.arguments.dropFirst())
 var env = ProcessInfo.processInfo.environment
 env["PYTHONUNBUFFERED"] = "1"
@@ -45,7 +50,7 @@ var server: Process?
 // 서버가 끝나면(오류·Tailscale 늦게 켜짐·업데이트 후 kill) 30초 뒤 다시 실행
 func start() {
     openLog()
-    say("\n=== \(Date()) photo-tidy server 시작 ===")
+    say(L("\n=== \(Date()) photo-tidy server 시작 ===", "\n=== \(Date()) photo-tidy server started ==="))
     let p = Process()
     p.executableURL = URL(fileURLWithPath: @EXE@)
     p.arguments = args.isEmpty ? ["--tailscale", "--no-open"] : args
@@ -53,11 +58,13 @@ func start() {
     p.standardOutput = log
     p.standardError = log
     p.terminationHandler = { proc in
-        say("서버 종료 (코드 \(proc.terminationStatus)) — 30초 뒤 다시 실행")
+        say(L("서버 종료 (코드 \(proc.terminationStatus)) — 30초 뒤 다시 실행",
+              "Server stopped (code \(proc.terminationStatus)) — restarting in 30 seconds"))
         DispatchQueue.main.asyncAfter(deadline: .now() + 30) { start() }
     }
     do { try p.run(); server = p } catch {
-        say("서버 실행 실패: \(error) — \(p.executableURL!.path) 가 있는지 확인 (uv tool install 후 --install-autostart 다시)")
+        say(L("서버 실행 실패: \(error) — \(p.executableURL!.path) 가 있는지 확인 (uv tool install 후 --install-autostart 다시)",
+              "Could not start the server: \(error) — check that \(p.executableURL!.path) exists (uv tool install, then --install-autostart again)"))
         exit(1)
     }
 }

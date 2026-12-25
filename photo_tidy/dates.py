@@ -19,6 +19,8 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from pathlib import Path
 
+from .lang import L, plural
+
 TIERS = ("exact", "day", "month", "season", "year", "unknown")
 _FN_DATE = re.compile(r"(?<!\d)(19\d\d|20\d\d)[-_.]?(\d\d)[-_.]?(\d\d)(?:[-_ T.]?(\d\d)[-_.:]?(\d\d)[-_.:]?(\d\d))?")
 _NAVER = re.compile(r"^(\d{8,})_\d{17}\.")
@@ -129,9 +131,11 @@ def report(est: dict[str, Estimate], items: list[Item], csv_path: Path) -> str:
             it = by[u]
             w.writerow([u, it.filename, it.date.isoformat(), *(x.isoformat() if x else "" for x in (e.date, e.lo, e.hi)), e.tier, e.method])
     c = Counter(e.tier for e in est.values())
-    lines = [f"날짜가 '가져온 날'로 된 사진 {len(est)}장 — 복원 가능 {len(est) - c['unknown']}장, 단서 없음 {c['unknown']}장 (저장·받은 이미지 등)"]
-    lines += [f"  {t:8} {c[t]:5}장" for t in TIERS if c[t] and t != "unknown"]
-    lines.append(f"→ 사진별 계획: {csv_path}")
+    lines = [L(f"날짜가 '가져온 날'로 된 사진 {len(est)}장 — 복원 가능 {len(est) - c['unknown']}장, 단서 없음 {c['unknown']}장 (저장·받은 이미지 등)",
+               f"{plural(len(est), 'photo')} dated by import day — {len(est) - c['unknown']:,} recoverable, "
+               f"{c['unknown']:,} with no clue (saved or received images, etc.)")]
+    lines += [f"  {t:8} {c[t]:5}{L('장', '')}" for t in TIERS if c[t] and t != "unknown"]
+    lines.append(L(f"→ 사진별 계획: {csv_path}", f"→ Per-photo plan: {csv_path}"))
     return "\n".join(lines)
 
 

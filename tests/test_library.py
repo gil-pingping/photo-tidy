@@ -1,10 +1,12 @@
 import json
 from datetime import datetime
+from subprocess import CompletedProcess
 
+import pytest
 from PIL import Image, ImageDraw
 
 from photo_tidy.analyze import DEFAULT, Photo
-from photo_tidy import library
+from photo_tidy import lang, library
 from photo_tidy.library import add_hashes
 
 
@@ -53,24 +55,33 @@ def test_unreadable_thumb_and_skips(tmp_path):
     assert [p.hash for p in photos] == [None, None, None]
 
 
-def test_add_to_album_passes_uuids_and_surfaces_errors():
-    from subprocess import CompletedProcess
+@pytest.mark.parametrize("language, new", [("ko", library.ALBUM), ("en", library.ALBUM_EN)])
+def test_add_to_album_passes_uuids_and_surfaces_errors(language, new, monkeypatch):
+    from photo_tidy.library import ALBUM, ALBUM_EN, add_to_album
 
-    import pytest
-
-    from photo_tidy.library import ALBUM, add_to_album
-
+    monkeypatch.setattr(lang, "current", lambda: language)
     def no_helper(*a):
         raise RuntimeError("헬퍼 없음")
 
     helped = []
     add_to_album(["A"], run=None, helper=lambda *a: helped.append(a))  # 기본: PhotoKit 헬퍼
-    assert helped == [("album", ["A"], ALBUM)]
+    assert helped == [("album", ["A"], new, ALBUM, ALBUM_EN)]  # name for a new album, then the ones to look for
     calls = []  # 헬퍼 실패 → AppleScript
     add_to_album(["A", "B"], run=lambda cmd, **kw: calls.append(cmd) or CompletedProcess(cmd, 0, "", ""), helper=no_helper)
-    assert calls[0][0] == "osascript" and calls[0][3:] == [ALBUM, "A", "B"]
+    assert calls[0][0] == "osascript" and calls[0][3:] == [new, ALBUM, ALBUM_EN, "A", "B"]
     with pytest.raises(RuntimeError, match="-1743"):
         add_to_album(["A"], run=lambda cmd, **kw: CompletedProcess(cmd, 1, "", "Not authorized (-1743)"), helper=no_helper)
+
+
+@pytest.mark.parametrize("stdout, expected", [
+    ("album 1\nA/L0/001\nB/L0/001\n", {library.ALBUM: ["A", "B"]}),
+    ("album 2\nC/L0/001\n", {library.ALBUM_EN: ["C"]}),
+    ("album 1\nA/L0/001\nalbum 2\nC/L0/001\n", {library.ALBUM: ["A"], library.ALBUM_EN: ["C"]}),
+    ("album 1\n", {library.ALBUM: []}),
+    ("\n", {}),
+])
+def test_candidate_albums_reads_both_names(stdout, expected):
+    assert library.candidate_albums(lambda cmd, **kw: CompletedProcess(cmd, 0, stdout, "")) == expected
 
 
 def test_preview_queue_order_cap_file_and_single_helper(tmp_path, monkeypatch):

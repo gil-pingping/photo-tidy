@@ -15,9 +15,14 @@ import imagehash
 from PIL import Image
 
 from .analyze import Photo, face_score
+from .lang import L, plural
 
 CACHE_DIR = Path.home() / ".photo_tidy"
 ALBUM = "photo-tidy 삭제 후보"
+ALBUM_EN = "photo-tidy delete candidates"
+# Whichever exists is used and only a new album follows the Mac's language, so upgrading keeps the old one.
+# Should both exist (another Mac, an older version), candidates in either are listed, removed and deleted.
+ALBUMS = [ALBUM, ALBUM_EN]
 
 
 def _derivatives(p) -> tuple[str | None, str | None]:
@@ -79,7 +84,8 @@ def add_hashes(photos: list[Photo], cache_file: Path = CACHE_DIR / "hashes.json"
     hashable = [p for p in photos if not p.is_movie and not p.is_screenshot]
     todo = [p for p in hashable if p.thumb and p.uuid not in cache]
     if todo:
-        print(f"해시 계산 {len(todo)}장 (최초 1회, 중단해도 이어서 계산)…", flush=True)
+        print(L(f"해시 계산 {len(todo)}장 (최초 1회, 중단해도 이어서 계산)…",
+                f"Hashing {plural(len(todo), 'photo')} (first time only, resumes if interrupted)…"), flush=True)
     with ThreadPoolExecutor() as ex:
         for i, (p, h) in enumerate(zip(todo, ex.map(_phash, [p.thumb for p in todo])), 1):
             if h:
@@ -98,9 +104,11 @@ def add_hashes(photos: list[Photo], cache_file: Path = CACHE_DIR / "hashes.json"
 ALBUM_SCRIPT = """on run argv
   tell application "Photos"
     set albumName to item 1 of argv
+    if exists album (item 3 of argv) then set albumName to item 3 of argv
+    if exists album (item 2 of argv) then set albumName to item 2 of argv
     if not (exists album albumName) then make new album named albumName
     set ps to {}
-    repeat with i from 2 to count of argv
+    repeat with i from 4 to count of argv
       set end of ps to media item id ((item i of argv) & "/L0/001")
     end repeat
     add ps to album albumName
@@ -112,30 +120,42 @@ def add_to_album(uuids: list[str], run=subprocess.run, helper=None) -> None:
     """삭제 후보 앨범에 넣기. PhotoKit 헬퍼가 기본 (실측 914장 1.3초) — AppleScript는 500장에 ~75초라
     대량 추가 동안 다른 작업이 몇 분씩 멈춘 것처럼 보였음. 헬퍼가 안 되면 AppleScript로."""
     try:
-        (helper or _run_helper)("album", uuids, ALBUM)
+        (helper or _run_helper)("album", uuids, L(ALBUM, ALBUM_EN), *ALBUMS)
         return
     except Exception:
         pass
-    r = run(["osascript", "-e", ALBUM_SCRIPT, ALBUM, *uuids], capture_output=True, text=True, timeout=300)
+    r = run(["osascript", "-e", ALBUM_SCRIPT, L(ALBUM, ALBUM_EN), *ALBUMS, *uuids], capture_output=True, text=True, timeout=300)
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip() or f"osascript exit {r.returncode}")
 
 
 LIST_SCRIPT = """on run argv
+  set found to {}
   tell application "Photos"
-    if not (exists album (item 1 of argv)) then return ""
-    set AppleScript's text item delimiters to linefeed
-    return (id of media items of album (item 1 of argv)) as text
+    repeat with i from 1 to count of argv
+      if exists album (item i of argv) then
+        set end of found to "album " & i
+        set found to found & (id of media items of album (item i of argv))
+      end if
+    end repeat
   end tell
+  set AppleScript's text item delimiters to linefeed
+  return found as text
 end run"""
 
 
-def album_uuids(run=subprocess.run) -> list[str]:
-    """후보 앨범의 현재 사진 (사용자가 Photos에서 직접 뺀 것도 반영)."""
-    r = run(["osascript", "-e", LIST_SCRIPT, ALBUM], capture_output=True, text=True, timeout=120)
+def candidate_albums(run=subprocess.run) -> dict[str, list[str]]:
+    """후보 앨범의 현재 사진 (사용자가 Photos에서 직접 뺀 것도 반영). {album name: uuids}"""
+    r = run(["osascript", "-e", LIST_SCRIPT, *ALBUMS], capture_output=True, text=True, timeout=120)
     if r.returncode != 0:
         raise RuntimeError(r.stderr.strip())
-    return [line.split("/")[0] for line in r.stdout.split() if line]
+    out = {}
+    for line in r.stdout.splitlines():
+        if line.startswith("album "):
+            uuids = out[ALBUMS[int(line.split()[1]) - 1]] = []
+        elif line:
+            uuids.append(line.split("/")[0])
+    return out
 
 
 # 사진 헬퍼 (.app 번들, PhotoKit 공식 API). 번들 없는 실행 파일은 사진 권한이 팝업 없이 거부되므로 번들 + `open` 실행.
@@ -144,8 +164,8 @@ def album_uuids(run=subprocess.run) -> list[str]:
 #  serve <대기열파일> <출력폴더> <N> : 상주하며 크게 보기용 1600px JPEG를 iCloud에서 받음 (저장 공간 최적화로 로컬엔 480px뿐).
 #                                    대기열 파일을 0.3초마다 읽어 항상 N장 동시 다운로드. 5분 할 일 없거나
 #                                    대기열 파일이 사라지면 진행 중인 요청을 마치고 종료.
-#  album <앨범이름> <ids파일>       : 앨범에 넣기 (없으면 만듦) — AppleScript는 500장에 ~75초, PhotoKit은 한 번에.
-#  unalbum <앨범이름> <ids파일>     : 앨범에서 빼기 (후보 취소) — Photos AppleScript엔 앨범에서 빼는 명령이 없음.
+#  album <새이름> <앨범이름…> <ids파일> : 앨범에 넣기 (없으면 만듦) — AppleScript는 500장에 ~75초, PhotoKit은 한 번에.
+#  unalbum <앨범이름…> <ids파일>     : 앨범에서 빼기 (후보 취소) — Photos AppleScript엔 앨범에서 빼는 명령이 없음.
 #  video <uuid> <출력.mp4>           : 영상 재생용 540p mp4 (iCloud 중간 화질 받아 변환 — 안드로이드 Chrome도 재생).
 #                                    실패하면 <출력.mp4>.err 에 사유.
 HELPER_SWIFT = r"""
@@ -159,6 +179,11 @@ func finish(_ obj: [String: Any]) -> Never {
     exit(0)
 }
 func uuidOf(_ a: PHAsset) -> String { String(a.localIdentifier.split(separator: "/")[0]) }
+// Chosen at run time, so the source (and the signature macOS ties permissions to) is the same in every language
+func L(_ ko: String, _ en: String) -> String {
+    let lang = Locale.preferredLanguages.first ?? ""
+    return lang == "ko" || lang.hasPrefix("ko-") ? ko : en
+}
 // 진단 로그: ~/.photo_tidy/helper.log
 let logURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".photo_tidy/helper.log")
 let started = Date()
@@ -188,7 +213,7 @@ func delete(_ idsPath: String) {
         DispatchQueue.main.async {
             if ok { finish(["deleted": found]) }
             if (err as NSError?)?.code == 3072 { finish(["deleted": []]) }  // 사용자가 확인 창에서 취소
-            finish(["error": err?.localizedDescription ?? "삭제 실패"])
+            finish(["error": err?.localizedDescription ?? L("삭제 실패", "Could not delete")])
         }
     }
 }
@@ -251,39 +276,43 @@ func serve(_ qPath: String, _ outDir: String, _ conc: Int, _ size: Int) {
         }
     }
 }
-func album(_ name: String, _ idsPath: String) {
+func find(_ name: String) -> PHAssetCollection? {
+    let o = PHFetchOptions()
+    o.predicate = NSPredicate(format: "title = %@", name)
+    return PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: o).firstObject
+}
+// Adds to the first of `names` that exists, otherwise to a new album called `new`
+func album(_ new: String, _ names: [String], _ idsPath: String) {
     let ids = ((try? String(contentsOfFile: idsPath, encoding: .utf8)) ?? "")
         .split(separator: "\n").map { String($0) + "/L0/001" }
     try? FileManager.default.removeItem(atPath: idsPath)
-    let o = PHFetchOptions()
-    o.predicate = NSPredicate(format: "title = %@", name)
-    let existing = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: o).firstObject
+    let existing = names.compactMap { find($0) }.first
     let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
     if assets.count == 0 { finish(["added": 0]) }
     PHPhotoLibrary.shared().performChanges({
         let req = existing != nil ? PHAssetCollectionChangeRequest(for: existing!)
-                                  : PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: name)
+                                  : PHAssetCollectionChangeRequest.creationRequestForAssetCollection(withTitle: new)
         req?.addAssets(assets)
     }) { ok, err in
         DispatchQueue.main.async {
             if ok { finish(["added": assets.count]) }
-            finish(["error": err?.localizedDescription ?? "앨범에 넣기 실패"])
+            finish(["error": err?.localizedDescription ?? L("앨범에 넣기 실패", "Could not add to the album")])
         }
     }
 }
-func unalbum(_ name: String, _ idsPath: String) {
+func unalbum(_ names: [String], _ idsPath: String) {
     let ids = ((try? String(contentsOfFile: idsPath, encoding: .utf8)) ?? "")
         .split(separator: "\n").map { String($0) + "/L0/001" }
     try? FileManager.default.removeItem(atPath: idsPath)
-    let o = PHFetchOptions()
-    o.predicate = NSPredicate(format: "title = %@", name)
+    let albums = names.compactMap { find($0) }
     let assets = PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil)
-    guard let album = PHAssetCollection.fetchAssetCollections(with: .album, subtype: .any, options: o).firstObject,
-          assets.count > 0 else { finish(["removed": 0]) }
-    PHPhotoLibrary.shared().performChanges({ PHAssetCollectionChangeRequest(for: album)?.removeAssets(assets) }) { ok, err in
+    guard !albums.isEmpty, assets.count > 0 else { finish(["removed": 0]) }
+    PHPhotoLibrary.shared().performChanges({
+        for a in albums { PHAssetCollectionChangeRequest(for: a)?.removeAssets(assets) }
+    }) { ok, err in
         DispatchQueue.main.async {
             if ok { finish(["removed": assets.count]) }
-            finish(["error": err?.localizedDescription ?? "앨범에서 빼기 실패"])
+            finish(["error": err?.localizedDescription ?? L("앨범에서 빼기 실패", "Could not remove from the album")])
         }
     }
 }
@@ -302,7 +331,7 @@ func setdate(_ path: String) {
     }) { ok, err in
         DispatchQueue.main.async {
             if ok { finish(["updated": assets.count]) }
-            finish(["error": err?.localizedDescription ?? "날짜 바꾸기 실패"])
+            finish(["error": err?.localizedDescription ?? L("날짜 바꾸기 실패", "Could not change the dates")])
         }
     }
 }
@@ -311,14 +340,14 @@ func video(_ u: String, _ outPath: String, _ quality: Int, _ preset: String) {
         try? msg.write(toFile: outPath + ".err", atomically: true, encoding: .utf8)
         log("video fail \(u) \(msg)"); finish(["error": msg])
     }
-    guard let a = PHAsset.fetchAssets(withLocalIdentifiers: [u + "/L0/001"], options: nil).firstObject else { fail("영상을 찾을 수 없음") }
+    guard let a = PHAsset.fetchAssets(withLocalIdentifiers: [u + "/L0/001"], options: nil).firstObject else { fail(L("영상을 찾을 수 없음", "Video not found")) }
     let o = PHVideoRequestOptions()
     o.isNetworkAccessAllowed = true  // 원본은 대부분 iCloud에만 있음
     o.deliveryMode = [.automatic, .highQualityFormat, .mediumQualityFormat, .fastFormat][min(max(quality, 0), 3)]
     log("video start \(u) quality=\(quality) preset=\(preset) \(a.pixelWidth)x\(a.pixelHeight) \(Int(a.duration))s")
     PHImageManager.default().requestExportSession(forVideo: a, options: o, exportPreset: preset) { s, info in
         log("video session \(u) ready=\(s != nil)")  // 여기까지 = iCloud에서 받는 시간
-        guard let s = s else { DispatchQueue.main.async { fail("iCloud에서 받기 실패 \(String(describing: info))") }; return }
+        guard let s = s else { DispatchQueue.main.async { fail(L("iCloud에서 받기 실패", "Could not download from iCloud") + " \(String(describing: info))") }; return }
         let tmp = URL(fileURLWithPath: outPath + ".part.mp4"), out = URL(fileURLWithPath: outPath)
         try? FileManager.default.removeItem(at: tmp)
         s.shouldOptimizeForNetworkUse = true  // 앞부분만 받아도 재생 시작
@@ -339,13 +368,14 @@ if mode == "serve" {  // 하트비트: 권한 팝업을 기다리는 동안에�
 PHPhotoLibrary.requestAuthorization(for: .readWrite) { s in
     DispatchQueue.main.async {
         guard s == .authorized else {
-            finish(["error": "사진 접근 권한 없음 → 시스템 설정 › 개인정보 보호 및 보안 › 사진 › photo-tidy 허용"])
+            finish(["error": L("사진 접근 권한 없음 → 시스템 설정 › 개인정보 보호 및 보안 › 사진 › photo-tidy 허용",
+                               "No access to Photos → allow photo-tidy in System Settings › Privacy & Security › Photos")])
         }
         // 선택 인자는 개수부터 확인 — 없는 args[5]를 읽으면 즉시 크래시 (서버는 크기를 안 넘김)
         func opt(_ i: Int, _ d: Int) -> Int { args.count > i ? Int(args[i]) ?? d : d }
         if mode == "serve" { serve(args[2], args[3], opt(4, 2), opt(5, 1600)) }
-        else if mode == "unalbum" { unalbum(args[2], args[3]) }
-        else if mode == "album" { album(args[2], args[3]) }
+        else if mode == "unalbum" { unalbum(Array(args[2..<args.count - 1]), args[args.count - 1]) }
+        else if mode == "album" { album(args[2], Array(args[3..<args.count - 1]), args[args.count - 1]) }
         else if mode == "setdate" { setdate(args[2]) }
         else if mode == "video" { video(args[2], args[3], opt(4, 2), args.count > 5 ? args[5] : AVAssetExportPreset960x540) }
         else { delete(args[2]) }  // 비동기 시작만 하고 돌아옴
@@ -363,7 +393,7 @@ HELPER_PLIST = """<?xml version="1.0" encoding="UTF-8"?>
 <key>CFBundleExecutable</key><string>PhotoTidyHelper</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>LSUIElement</key><true/>
-<key>NSPhotoLibraryUsageDescription</key><string>photo-tidy가 크게 보기 이미지를 불러오고 삭제 후보 사진을 삭제하려면 사진 접근 권한이 필요합니다.</string>
+<key>NSPhotoLibraryUsageDescription</key><string>photo-tidy가 크게 보기 이미지를 불러오고 삭제 후보 사진을 삭제하려면 사진 접근 권한이 필요합니다. / photo-tidy needs access to your photos to load high-res previews and delete the candidates you choose.</string>
 </dict></plist>
 """
 
@@ -412,7 +442,7 @@ def _run_helper(mode: str, uuids: list[str], *args: str) -> dict:
         out_file.unlink(missing_ok=True)
         ids_file.unlink(missing_ok=True)
     if not lines:
-        raise RuntimeError("사진 헬퍼 응답 없음")
+        raise RuntimeError(L("사진 헬퍼 응답 없음", "No response from the photo helper"))
     res = json.loads(lines[-1])
     if "error" in res:
         raise RuntimeError(res["error"])
@@ -433,7 +463,7 @@ def delete_photos(uuids: list[str]) -> list[str]:
 
 def remove_from_album(uuids: list[str]) -> int:
     """후보 취소: 삭제 후보 앨범에서 빼기 (사진은 그대로). 뺀 개수 반환."""
-    return _run_helper("unalbum", uuids, ALBUM)["removed"] if uuids else 0
+    return _run_helper("unalbum", uuids, *ALBUMS)["removed"] if uuids else 0
 
 
 PREVIEW_DIR = CACHE_DIR / "previews"

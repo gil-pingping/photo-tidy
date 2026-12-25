@@ -18,6 +18,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
 from . import analyze, library
+from .lang import L, plural
 
 STATIC = Path(__file__).parent / "static"
 mimetypes.add_type("image/heic", ".heic")
@@ -37,14 +38,14 @@ RANGES = {"hash_max": (0, 64, int), "gap_min": (0.1, 1440, float), "near_m": (1,
 
 def parse_params(body, base: analyze.Params) -> analyze.Params:
     if not isinstance(body, dict):
-        raise ValueError("설정은 객체여야 함")
+        raise ValueError(L("설정은 객체여야 함", "Settings must be an object"))
     out = {}
     for k, v in body.items():
         if k not in RANGES:
-            raise ValueError(f"알 수 없는 설정: {k}")
+            raise ValueError(L(f"알 수 없는 설정: {k}", f"Unknown setting: {k}"))
         lo, hi, typ = RANGES[k]
         if isinstance(v, bool) or not isinstance(v, (int, float)) or not lo <= v <= hi:
-            raise ValueError(f"{k}: {lo}~{hi} 숫자")
+            raise ValueError(L(f"{k}: {lo}~{hi} 숫자", f"{k}: must be a number from {lo} to {hi}"))
         out[k] = typ(v)
     return replace(base, **out)
 
@@ -72,7 +73,7 @@ def locked(fn):
 
 class App:
     def __init__(self, photos, add_to_album, state_file: Path, *, settings_file: Path | None = None,
-                 list_album=lambda: [], delete=None, prefetch=lambda uuids: None, forget=lambda uuids: None,
+                 list_albums=lambda: {}, delete=None, prefetch=lambda uuids: None, forget=lambda uuids: None,
                  preview_dir: Path | None = None, videos=None, reload=None, remove_from_album=None,
                  stats_file: Path | None = None):
         self.lock = threading.RLock()
@@ -84,7 +85,7 @@ class App:
         self.videos, self.reload_fn = videos, reload
         self.prefetch, self.forget, self.preview_dir = prefetch, forget, preview_dir
         self.add_to_album = add_to_album
-        self.list_album, self.delete = list_album, delete
+        self.list_albums, self.delete = list_albums, delete
         self.state_file, self.settings_file = state_file, settings_file
         # 검토 끝난 사진 uuid. 묶음 id가 아닌 사진 단위로 저장 → 후보 삭제 후 묶음이 줄어도 다시 안 뜸
         self.reviewed = set(library.read_json(state_file, []))
@@ -144,7 +145,7 @@ class App:
     def unmark(self, group_id: str) -> dict:
         """확정 되돌리기: 그 묶음에서 후보로 보낸 사진을 앨범에서 빼고, 묶음을 다시 정리 대상으로."""
         if group_id not in self.last_marks or group_id not in self.groups:
-            raise ValueError("되돌릴 수 있는 확정이 없음")
+            raise ValueError(L("되돌릴 수 있는 확정이 없음", "Nothing to undo for this group"))
         reject = self.last_marks[group_id]
         removed = self.remove_candidates(reject)["removed"] if reject else 0
         reviewed = self.reviewed - {p.uuid for p in self.groups[group_id]}
@@ -156,21 +157,21 @@ class App:
     def remove_candidates(self, uuids: list[str]) -> dict:  # 앱 상태를 안 바꿈 → 잠금 없이 (확정을 막지 않게)
         """후보 취소: 삭제 후보 앨범에서 빼기 (사진은 그대로)."""
         if self.remove_from_album is None:
-            raise RuntimeError("후보 취소 기능 없음")
+            raise RuntimeError(L("후보 취소 기능 없음", "Removing candidates is not available"))
         try:
             return {"ok": True, "removed": self.remove_from_album(uuids)}
         except Exception as e:
-            raise RuntimeError(f"앨범에서 빼기 실패: {e}") from e
+            raise RuntimeError(L(f"앨범에서 빼기 실패: {e}", f"Could not remove from the album: {e}")) from e
 
     def add_candidates(self, uuids: list[str]) -> dict:  # 앱 상태를 안 바꿈 → 잠금 없이 (대량 추가 중에도 확정 가능)
         """묶음 밖(용량·위치·여행 탭)에서 사진·영상을 삭제 후보 앨범에 바로 넣기."""
         if not uuids or not all(u in self.by_uuid for u in uuids):
-            raise ValueError("모르는 사진")
+            raise ValueError(L("모르는 사진", "Unknown photo"))
         try:
             for i in range(0, len(uuids), 500):  # osascript 인자·시간 한계 → 나눠서
                 self.add_to_album(uuids[i:i + 500])
         except Exception as e:
-            raise RuntimeError(f"앨범 추가 실패: {e}") from e
+            raise RuntimeError(L(f"앨범 추가 실패: {e}", f"Could not add to the album: {e}")) from e
         return {"ok": True, "added": len(uuids)}
 
     def video(self, uuid: str, start: bool = False) -> dict:
@@ -178,11 +179,11 @@ class App:
         재생 버튼(start)을 눌렀을 때만 — 원본이 이미 Mac에 있으면 몇 초라 바로 준비."""
         p = self.by_uuid.get(uuid)
         if p is None:
-            raise ValueError("모르는 사진")
+            raise ValueError(L("모르는 사진", "Unknown photo"))
         if not p.is_movie:
             return {"status": "not_video"}
         if self.videos is None:
-            status = "failed: 영상 재생 기능 없음"
+            status = "failed: " + L("영상 재생 기능 없음", "Video playback is not available")
         else:
             status = self.videos.start(uuid) if start or p.has_original else self.videos.status(uuid)
         return {"status": status, "frames": len(self.frames(uuid)), "local": p.has_original}
@@ -202,18 +203,23 @@ class App:
     def reload(self) -> dict:
         """Photos 라이브러리 다시 읽기 (새로 찍은 사진·다른 기기에서 지운 사진 반영)."""
         if self.reload_fn is None:
-            raise RuntimeError("새로고침 기능 없음")
+            raise RuntimeError(L("새로고침 기능 없음", "Refresh is not available"))
         photos = self.reload_fn()  # 느림(~15초) → 잠금 밖에서
         with self.lock:
             self.photos = photos
             self.recompute()
         return {"count": len(photos)}
 
+    def candidates(self) -> tuple[list[str], list[str]]:
+        """(names of the albums holding candidates, their photos)."""
+        albums = {name: uuids for name, uuids in self.list_albums().items() if uuids}
+        return list(albums), list(dict.fromkeys(u for uuids in albums.values() for u in uuids))
+
     @locked
     def delete_candidates(self) -> dict:
         if self.delete is None:
-            raise RuntimeError("삭제 기능 없음")
-        gone = set(self.delete(self.list_album()))  # macOS 확인 창 → 최근 삭제된 항목
+            raise RuntimeError(L("삭제 기능 없음", "Deleting is not available"))
+        gone = set(self.delete(self.candidates()[1]))  # macOS 확인 창 → 최근 삭제된 항목
         freed = sum(self.by_uuid[u].size for u in gone if u in self.by_uuid)
         self.photos = [p for p in self.photos if p.uuid not in gone]
         self.recompute()
@@ -279,8 +285,9 @@ class App:
                 out["uuids"] = [p.uuid for p in ps]
             return out
         if name == "candidates":
-            uuids = self.list_album()
-            return {"count": len(uuids), "size": sum(self.by_uuid[u].size for u in uuids if u in self.by_uuid),
+            albums, uuids = self.candidates()
+            return {"albums": albums, "count": len(uuids),
+                    "size": sum(self.by_uuid[u].size for u in uuids if u in self.by_uuid),
                     "uuids": uuids, "items": [brief(self.by_uuid[u]) for u in uuids if u in self.by_uuid]}
         raise KeyError(name)
 
@@ -288,17 +295,18 @@ class App:
     def mark(self, group_id: str, reject: list[str]) -> dict:
         group = self.groups.get(group_id)
         if group is None or not set(reject) <= {p.uuid for p in group}:
-            raise ValueError("묶음에 없는 사진")
+            raise ValueError(L("묶음에 없는 사진", "Photo is not in this group"))
         if reject:
             try:
                 self.add_to_album(reject)  # 실패 시 완료 처리 안 함
             except Exception as e:
-                raise RuntimeError(f"앨범 추가 실패: {e}") from e
+                raise RuntimeError(L(f"앨범 추가 실패: {e}", f"Could not add to the album: {e}")) from e
         reviewed = self.reviewed | {p.uuid for p in group}
         try:
             library.write_json(self.state_file, sorted(reviewed))
         except OSError as e:
-            raise RuntimeError(f"앨범에는 추가됐지만 진행 상태 저장 실패: {e}") from e
+            raise RuntimeError(L(f"앨범에는 추가됐지만 진행 상태 저장 실패: {e}",
+                                 f"Added to the album, but could not save progress: {e}")) from e
         self.reviewed = reviewed  # 디스크 저장 성공 후에만 메모리 반영
         self.last_marks[group_id] = list(reject)
         self._evict([p.uuid for p in group])
@@ -325,7 +333,7 @@ def tailscale_info() -> tuple[str, str]:
     me = json.loads(r.stdout or "{}").get("Self") or {}
     ips = [i for i in me.get("TailscaleIPs", []) if "." in i]
     if r.returncode != 0 or not ips:
-        raise RuntimeError(r.stderr.strip() or "Tailscale이 꺼져 있음")
+        raise RuntimeError(r.stderr.strip() or L("Tailscale이 꺼져 있음", "Tailscale is off"))
     return ips[0], me.get("DNSName", "").rstrip(".")
 
 
@@ -421,7 +429,7 @@ def make_handler(app: App, allowed_hosts: set[str] | None = None, allowed_nets=N
                 except KeyError:
                     pass
                 except ValueError:  # offset·limit 숫자 아님
-                    return self._json(400, {"error": "잘못된 요청"})
+                    return self._json(400, {"error": L("잘못된 요청", "Bad request")})
             self._json(404, {"error": "not found"})
 
         def do_POST(self):
@@ -451,7 +459,7 @@ def make_handler(app: App, allowed_hosts: set[str] | None = None, allowed_nets=N
                                                   or not isinstance(body.get("start", False), bool)):
                     raise ValueError
             except (ValueError, KeyError, TypeError, AttributeError):
-                return self._json(400, {"error": "잘못된 요청"})
+                return self._json(400, {"error": L("잘못된 요청", "Bad request")})
             try:
                 if self.path == "/api/settings":
                     return self._json(200, app.set_params(body))
@@ -487,55 +495,71 @@ def already_running(port: int) -> bool:
 
 
 def _load_or_exit(path):
-    print("Photos 라이브러리 읽는 중…", flush=True)
+    print(L("Photos 라이브러리 읽는 중…", "Reading the Photos library…"), flush=True)
     try:
         return library.load(path)
     except Exception as e:
-        sys.exit(f"라이브러리를 읽을 수 없음: {e}\n→ 시스템 설정 > 개인정보 보호 및 보안 > 전체 디스크 접근 권한에 "
-                 "서버를 띄운 앱(터미널, 또는 자동 실행이면 'photo-tidy server')을 추가하고 다시 실행하세요.")
+        sys.exit(L(f"라이브러리를 읽을 수 없음: {e}\n→ 시스템 설정 > 개인정보 보호 및 보안 > 전체 디스크 접근 권한에 "
+                   "서버를 띄운 앱(터미널, 또는 자동 실행이면 'photo-tidy server')을 추가하고 다시 실행하세요.",
+                   f"Could not read the library: {e}\n→ In System Settings › Privacy & Security › Full Disk Access, "
+                   "add the app that started the server (Terminal, or 'photo-tidy server' if it starts at login), "
+                   "then run photo-tidy again."))
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(prog="photo-tidy", description="Photos 라이브러리 정리 웹 UI")
-    ap.add_argument("--host", default="127.0.0.1", help="0.0.0.0 이면 같은 Wi-Fi 기기에서 접속 가능")
+    ap = argparse.ArgumentParser(prog="photo-tidy", description=L("Photos 라이브러리 정리 웹 UI", "Tidy your Photos library from a local web UI"))
+    ap.add_argument("--host", default="127.0.0.1",
+                    help=L("0.0.0.0 이면 같은 Wi-Fi 기기에서 접속 가능", "0.0.0.0 lets any device on the same Wi-Fi connect"))
     ap.add_argument("--port", type=int, default=8765)
-    ap.add_argument("--library", help="Photos 라이브러리 경로 (기본: 시스템 라이브러리)")
-    ap.add_argument("--no-open", action="store_true", help="브라우저 자동 열기 끄기")
+    ap.add_argument("--library",
+                    help=L("Photos 라이브러리 경로 (기본: 시스템 라이브러리)", "Photos library path (default: the system library)"))
+    ap.add_argument("--no-open", action="store_true", help=L("브라우저 자동 열기 끄기", "do not open the browser"))
     ap.add_argument("--tailscale", action="store_true",
-                    help="내 Tailscale 기기(태블릿·폰)에서 접속 — 같은 Wi-Fi의 다른 기기는 차단")
-    ap.add_argument("--install-autostart", action="store_true", help="로그인할 때 자동 실행 (--tailscale)")
-    ap.add_argument("--uninstall-autostart", action="store_true", help="자동 실행 해제")
+                    help=L("내 Tailscale 기기(태블릿·폰)에서 접속 — 같은 Wi-Fi의 다른 기기는 차단",
+                           "connect from your Tailscale devices (tablet, phone); other devices on the same Wi-Fi are blocked"))
+    ap.add_argument("--install-autostart", action="store_true",
+                    help=L("로그인할 때 자동 실행 (--tailscale)", "start at login (with --tailscale)"))
+    ap.add_argument("--uninstall-autostart", action="store_true",
+                    help=L("자동 실행 해제", "stop starting at login"))
     ap.add_argument("--fix-dates", nargs="?", const="report", metavar="TIERS",
-                    help="클라우드(MYBOX 등)에서 받아 날짜가 '가져온 날'로 몰린 사진의 촬영 날짜 복원. "
-                         "값 없이 → 보고서만. 예: --fix-dates exact,day,month → 그 등급만 적용")
-    ap.add_argument("--undo-dates", action="store_true", help="--fix-dates 로 바꾼 날짜를 원래대로")
+                    help=L("클라우드(MYBOX 등)에서 받아 날짜가 '가져온 날'로 몰린 사진의 촬영 날짜 복원. "
+                           "값 없이 → 보고서만. 예: --fix-dates exact,day,month → 그 등급만 적용",
+                           "recover capture dates of photos dated by import day after a cloud download (MYBOX, etc.). "
+                           "No value → report only. Example: --fix-dates exact,day,month → apply only those tiers"))
+    ap.add_argument("--undo-dates", action="store_true",
+                    help=L("--fix-dates 로 바꾼 날짜를 원래대로", "restore the dates changed by --fix-dates"))
     a = ap.parse_args(argv)
     if a.fix_dates or a.undo_dates:
         from . import dates
         backup = library.CACHE_DIR / "dates-backup.json"
         if a.undo_dates:
-            print(f"{dates.undo(backup, library.set_dates)}장 되돌림")
+            n = dates.undo(backup, library.set_dates)
+            print(L(f"{n}장 되돌림", f"Restored {plural(n, 'photo date')}"))
             return
         items = dates.items_from(_load_or_exit(a.library))
         est = dates.estimate(items)
         print(dates.report(est, items, library.CACHE_DIR / "dates-plan.csv"))
         if a.fix_dates != "report":
             n = dates.apply(items, est, set(a.fix_dates.split(",")), backup, library.set_dates)
-            print(f"{n}장 날짜 변경 — 원래 날짜 백업: {backup}  되돌리기: photo-tidy --undo-dates")
+            print(L(f"{n}장 날짜 변경 — 원래 날짜 백업: {backup}  되돌리기: photo-tidy --undo-dates",
+                    f"Changed {plural(n, 'photo date')} — original dates saved in {backup}  Undo: photo-tidy --undo-dates"))
         return
     if a.install_autostart or a.uninstall_autostart:
         from . import autostart
         if a.uninstall_autostart:
             autostart.uninstall()
-            print("자동 실행을 해제했습니다.")
+            print(L("자동 실행을 해제했습니다.", "Autostart is off."))
             return
-        print("런처 앱 빌드 중… (swiftc)", flush=True)
+        print(L("런처 앱 빌드 중… (swiftc)", "Building the launcher app… (swiftc)"), flush=True)
         autostart.install()
         subprocess.run(["open", "-R", str(autostart.APP)])  # Finder에서 앱 보여주기 (권한 목록에 끌어 넣기용)
         subprocess.run(["open", "x-apple.systempreferences:com.apple.settings.PrivacySecurity.extension?Privacy_AllFiles"])
-        print(f"자동 실행 등록 완료 — 로그인할 때 '{autostart.APP.stem}' 앱이 서버를 띄웁니다.\n"
-              "→ 열린 '전체 디스크 접근 권한' 목록에 Finder의 'photo-tidy server' 앱을 끌어 넣고 켜 주세요 (최초 1회).\n"
-              f"→ 로그: {autostart.CACHE_DIR / 'server.log'}")
+        print(L(f"자동 실행 등록 완료 — 로그인할 때 '{autostart.APP.stem}' 앱이 서버를 띄웁니다.\n"
+                "→ 열린 '전체 디스크 접근 권한' 목록에 Finder의 'photo-tidy server' 앱을 끌어 넣고 켜 주세요 (최초 1회).\n"
+                f"→ 로그: {autostart.CACHE_DIR / 'server.log'}",
+                f"Autostart is on — the '{autostart.APP.stem}' app starts the server when you log in.\n"
+                "→ Drag the 'photo-tidy server' app from Finder into the open 'Full Disk Access' list and turn it on (first time only).\n"
+                f"→ Log: {autostart.CACHE_DIR / 'server.log'}"))
         return
     host, nets = a.host, None
     loopback = host in ("127.0.0.1", "localhost")
@@ -546,7 +570,8 @@ def main(argv=None):
         try:
             ts_ip, ts_name = tailscale_info()
         except Exception as e:
-            sys.exit(f"Tailscale을 쓸 수 없음: {e}\n→ Mac에서 Tailscale을 켜고 다시 실행하세요.")
+            sys.exit(L(f"Tailscale을 쓸 수 없음: {e}\n→ Mac에서 Tailscale을 켜고 다시 실행하세요.",
+                       f"Could not use Tailscale: {e}\n→ Turn on Tailscale on this Mac, then run photo-tidy again."))
         host, nets = "0.0.0.0", [TAILNET]
         short = ts_name.split(".")[0]
         allowed = {f"{h}:{a.port}" for h in ("localhost", "127.0.0.1", ts_ip, short, ts_name)}
@@ -554,11 +579,12 @@ def main(argv=None):
     # 포트는 라이브러리 읽기(수십 초) 전에 잡음 → 이미 실행 중이면 바로 끝남 (런처 재시도마다 헛로딩 방지)
     # 핸들러는 앱이 준비된 뒤 연결; 그 사이 들어온 요청은 대기열에서 기다림
     if already_running(a.port):  # 자동 실행 서버와 수동 실행이 겹치면 상태 파일을 둘이 따로 고쳐 씀
-        sys.exit(f"이미 실행 중 — http://localhost:{a.port} 를 여세요.")
+        sys.exit(L(f"이미 실행 중 — http://localhost:{a.port} 를 여세요.", f"Already running — open http://localhost:{a.port}"))
     try:
         srv = ThreadingHTTPServer((host, a.port), BaseHTTPRequestHandler)
     except OSError as e:
-        sys.exit(f"포트 {a.port}을(를) 쓸 수 없음 ({e.strerror}) — 이미 실행 중이면 http://localhost:{a.port} 를 여세요.")
+        sys.exit(L(f"포트 {a.port}을(를) 쓸 수 없음 ({e.strerror}) — 이미 실행 중이면 http://localhost:{a.port} 를 여세요.",
+                   f"Could not use port {a.port} ({e.strerror}) — if photo-tidy is already running, open http://localhost:{a.port}"))
     photos = _load_or_exit(a.library)
     library.add_hashes(photos)
 
@@ -571,24 +597,29 @@ def main(argv=None):
     previews = library.PreviewQueue()  # 상주 헬퍼 1개가 앞으로 볼 사진의 고화질을 미리 받음
     app = App(photos, library.add_to_album, library.CACHE_DIR / "state.json",
               settings_file=library.CACHE_DIR / "settings.json",
-              list_album=library.album_uuids, delete=library.delete_photos,
+              list_albums=library.candidate_albums, delete=library.delete_photos,
               prefetch=previews.push, forget=previews.forget, preview_dir=library.PREVIEW_DIR,
               videos=library.VideoJobs(), reload=reload_library, remove_from_album=library.remove_from_album,
               stats_file=library.CACHE_DIR / "stats.json")
     if n := app.prune_previews():
-        print(f"다 본 사진의 고화질 캐시 {n}장 정리", flush=True)
+        print(L(f"다 본 사진의 고화질 캐시 {n}장 정리",
+                f"Cleared {plural(n, 'cached high-res preview')} no longer needed"), flush=True)
     try:
         library._helper()  # 사진 헬퍼 미리 빌드 (최초 1회 swiftc ~10초)
     except Exception as e:
-        print(f"주의: 사진 헬퍼 빌드 실패 → 고화질 크게 보기·삭제 불가 ({e})")
+        print(L(f"주의: 사진 헬퍼 빌드 실패 → 고화질 크게 보기·삭제 불가 ({e})",
+                f"Warning: could not build the photo helper → no high-res previews or deleting ({e})"))
     # 멀티스레드: 영상 전송·새로고침 중에도 썸네일이 막히지 않게. 상태 변경은 App.lock으로 직렬화
     srv.RequestHandlerClass = make_handler(app, allowed, nets)
     srv.daemon_threads = True
-    print(f"사진 {len(photos)}장, 묶음 {len(app.groups)}개, 여행 {len(app.trips)}개 → {url}", flush=True)
+    print(L(f"사진 {len(photos)}장, 묶음 {len(app.groups)}개, 여행 {len(app.trips)}개",
+            f"{plural(len(photos), 'photo')}, {plural(len(app.groups), 'group')}, {plural(len(app.trips), 'trip')}")
+          + f" → {url}", flush=True)
     if a.tailscale:
-        print(f"태블릿/폰(Tailscale 로그인): {url}  ·  이 Mac: http://localhost:{a.port}", flush=True)
+        print(L(f"태블릿/폰(Tailscale 로그인): {url}  ·  이 Mac: http://localhost:{a.port}",
+                f"Tablet/phone (signed in to Tailscale): {url}  ·  This Mac: http://localhost:{a.port}"), flush=True)
     elif not loopback:
-        print("주의: 같은 네트워크의 누구나 사진 썸네일을 볼 수 있음")
+        print(L("주의: 같은 네트워크의 누구나 사진 썸네일을 볼 수 있음", "Warning: anyone on the same network can see your photos"))
     if not loopback or a.tailscale:  # 다른 기기에서 쓰는 동안 Mac이 잠들면 끊김 → 서버가 살아 있는 동안 잠자기 방지
         subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
     if not a.no_open:

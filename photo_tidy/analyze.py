@@ -154,14 +154,14 @@ def trips(photos: list[Photo], pr: Params = DEFAULT) -> list[dict]:
         if len(members) < pr.min_trip:
             continue
         cities = [c for c, _ in Counter(p.city for p in members if p.city).most_common(3)]
-        out.append({"name": " · ".join(cities) or "여행", "start": start, "end": end, "photos": members})
+        out.append({"name": " · ".join(cities), "start": start, "end": end, "photos": members})
     return out
 
 
 def places(photos: list[Photo]) -> list[dict]:
     agg: dict[tuple, dict] = {}
     for p in photos:
-        key = (p.country or "위치 정보 없음", p.city or "")
+        key = (p.country or "", p.city or "")
         a = agg.setdefault(key, {"country": key[0], "city": key[1], "count": 0, "size": 0,
                                  "lat": None, "lon": None, "uuids": []})
         a["count"] += 1
